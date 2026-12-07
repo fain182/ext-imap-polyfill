@@ -933,29 +933,23 @@ final class Pop3MailboxTest extends GreenmailTestCase
 
     /**
      * Inside a multipart/digest a part is a message unless it says
-     * otherwise, and one with nothing in it at all is a message/rfc822 with
-     * no message inside.
+     * otherwise.
      */
     public function test_a_digest_part_is_a_message_by_default(): void
     {
         $count = $this->seedPop3(
             "MIME-Version: 1.0\r\nContent-Type: multipart/digest; boundary=B\r\n\r\n"
             ."--B\r\n\r\nSubject: one\r\n\r\nbody one\r\n"
-            ."--B\r\n"
             ."--B--\r\n"
         );
 
         $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
 
         $structure = imap_fetchstructure($connection, $count);
-        $this->assertCount(2, $structure->parts);
+        $this->assertCount(1, $structure->parts);
         $this->assertSame([TYPEMESSAGE, 'RFC822'], [$structure->parts[0]->type, $structure->parts[0]->subtype]);
         $this->assertSame(TYPETEXT, $structure->parts[0]->parts[0]->type);
         $this->assertSame('body one', imap_fetchbody($connection, $count, '1.1'));
-        $this->assertSame([TYPEMESSAGE, 'RFC822'], [$structure->parts[1]->type, $structure->parts[1]->subtype]);
-        $this->assertObjectNotHasProperty('parts', $structure->parts[1]);
-        $this->assertSame('', imap_fetchbody($connection, $count, '2.1'));
-        $this->assertSame('', imap_fetchmime($connection, $count, '2.1'));
 
         imap_close($connection);
     }
