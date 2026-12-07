@@ -665,20 +665,20 @@ final class Mailbox
         }
 
         try {
-            $status = $this->connection->selectOrExamine();
-
-            if ($messageNum > $status->exists) {
-                Diagnostics::warn('imap_uid(): Bad message number');
-
-                return false;
+            if ($messageNum <= $this->connection->selectOrExamine()->exists) {
+                return $this->connection->backend()->uidTable()->uidOf($messageNum);
             }
-
-            return $this->connection->backend()->uidTable()->uidOf($messageNum);
         } catch (\Throwable $e) {
             ErrorStack::push($e->getMessage());
 
             return false;
         }
+
+        // Raised past the catch: what the caller's handler throws on it is
+        // the caller's, not a failure to record.
+        Diagnostics::warn('imap_uid(): Bad message number');
+
+        return false;
     }
 
     public function msgno(int $messageUid): int

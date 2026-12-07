@@ -34,6 +34,30 @@ class ImapUidTest extends GreenmailTestCase
         );
     }
 
+    /**
+     * What a handler throws on the warning reaches the caller, as from any
+     * function that warns.
+     */
+    public function test_an_exception_from_the_error_handler_is_not_swallowed(): void
+    {
+        $folderName = 'UidBox' . uniqid();
+        $this->makeFolder($folderName);
+        $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
+
+        set_error_handler(static function (int $severity, string $message): never {
+            throw new \ErrorException($message);
+        });
+
+        try {
+            imap_uid($connection, 999);
+            $this->fail('The handler was not asked.');
+        } catch (\ErrorException $thrown) {
+            $this->assertSame('imap_uid(): Bad message number', $thrown->getMessage());
+        } finally {
+            restore_error_handler();
+        }
+    }
+
     public function test_follows_an_expunge_and_an_append_that_leave_the_count_unchanged(): void
     {
         $folderName = 'UidBox' . uniqid();
