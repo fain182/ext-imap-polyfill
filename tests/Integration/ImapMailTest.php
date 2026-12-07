@@ -148,6 +148,20 @@ class ImapMailTest extends TestCase
     }
 
     /**
+     * _php_imap_mail() only gives up on a sendmail_path that is not set at
+     * all; an empty one is a command like any other, and the shell runs it.
+     */
+    public function test_answers_true_when_sendmail_path_is_empty(): void
+    {
+        [$answer] = $this->sendInSubprocess(
+            "imap_mail('dest@example.test', 'Nowhere', 'body')",
+            ''
+        );
+
+        $this->assertSame([true, []], $answer);
+    }
+
+    /**
      * Runs $call (an expression, no trailing semicolon) in a fresh php
      * process and returns what it answered with the warnings it raised,
      * then the message sendmail_path was handed. Left null, $sendmailPath
