@@ -686,6 +686,28 @@ final class PureFunctionsTest extends TestCase
     }
 
     /**
+     * c-client's table holds "ISO-8859-1" and none of its other spellings,
+     * so a word labelled with one of those is handed back as the bytes it
+     * decoded to, which are not UTF-8.
+     */
+    #[DataProvider('charsetSpellingsOutsideTheTable')]
+    public function test_a_charset_spelled_another_way_is_not_converted(string $charset): void
+    {
+        $this->assertSame("a\xE8b", imap_utf8("=?{$charset}?Q?a=E8b?="));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function charsetSpellingsOutsideTheTable(): array
+    {
+        return [
+            'no hyphen' => ['ISO8859-1'],
+            'lowercase, no hyphen' => ['iso8859-1'],
+            'underscore' => ['ISO_8859-1'],
+            'latin1' => ['latin1'],
+        ];
+    }
+
+    /**
      * Return-Path is not one of the headers rfc822_parse_msg_full() knows:
      * its dispatch on "R" reads Reply-To and References and stops there, so
      * env->return_path stays NIL no matter what the header says. The property
