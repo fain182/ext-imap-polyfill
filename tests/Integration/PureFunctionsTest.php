@@ -376,6 +376,43 @@ final class PureFunctionsTest extends TestCase
     }
 
     /**
+     * A handler that answers false hands the warning on to PHP, and has
+     * seen it once.
+     */
+    public function test_a_handler_answering_false_is_asked_once(): void
+    {
+        $levels = [];
+        set_error_handler(static function (int $severity) use (&$levels): bool {
+            $levels[] = $severity;
+
+            return false;
+        });
+        $reporting = error_reporting(0);
+
+        try {
+            imap_utf7_decode('INBOX&');
+        } finally {
+            error_reporting($reporting);
+            restore_error_handler();
+        }
+
+        $this->assertSame([E_WARNING], $levels);
+    }
+
+    /**
+     * A function PHP calls by name at shutdown has no calling line.
+     */
+    public function test_a_warning_with_no_calling_code_is_located_nowhere(): void
+    {
+        $script = sprintf(
+            'require %s; set_error_handler(static function (int $severity, string $message, string $file, int $line): bool { echo "$file:$line"; return true; }); register_shutdown_function("imap_utf7_decode", "INBOX&");',
+            var_export(dirname(__DIR__, 2) . '/vendor/autoload.php', true),
+        );
+
+        $this->assertSame('Unknown:0', shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($script)));
+    }
+
+    /**
      * @return array<string, array{string, string|false, string|false}>
      */
     public static function modifiedUtf7RoundTrips(): array
