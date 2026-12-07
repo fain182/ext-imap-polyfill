@@ -55,29 +55,24 @@ final class Diagnostics
      * is listening.
      *
      * trigger_error() only takes the E_USER_* levels, so the handler is
-     * called here instead of by PHP. One that answers false is asking for
-     * PHP's own reporting, and gets it with no handler installed, so that it
-     * is not asked a second time; that report, and the one made when nobody
-     * is listening, is the E_USER_WARNING userland can raise. The levels a
-     * handler was registered for cannot be read back, so one that excluded
-     * E_WARNING is called all the same.
+     * called here instead of by PHP, and uninstalled for as long as it runs,
+     * as PHP does: what it raises itself is not handed back to it. One that
+     * answers false is asking for PHP's own reporting, and gets it before
+     * being installed again, so that it is not asked a second time; that
+     * report, and the one made when nobody is listening, is the
+     * E_USER_WARNING userland can raise. The levels a handler was registered
+     * for cannot be read back, so one registered for other levels only is
+     * called all the same.
      */
     public static function warn(string $message): void
     {
         $handler = set_error_handler(null);
-        restore_error_handler();
-
-        if ($handler !== null) {
-            [$file, $line] = self::callSite();
-
-            if ($handler(E_WARNING, $message, $file, $line) !== false) {
-                return;
-            }
-        }
-
-        set_error_handler(null);
 
         try {
+            if ($handler !== null && $handler(E_WARNING, $message, ...self::callSite()) !== false) {
+                return;
+            }
+
             trigger_error($message, E_USER_WARNING);
         } finally {
             restore_error_handler();
@@ -86,7 +81,9 @@ final class Diagnostics
 
     /**
      * Where the caller called the imap_* function: the file and line PHP
-     * hands a handler for a warning raised by an internal function.
+     * hands a handler for a warning raised by an internal function. With no
+     * caller's code on the stack, as in a function PHP calls by name at
+     * shutdown, PHP has neither and says so in these words.
      *
      * @return array{0: string, 1: int}
      */
@@ -100,6 +97,6 @@ final class Diagnostics
             }
         }
 
-        throw new \LogicException('A warning is raised on behalf of a caller outside this package.');
+        return ['Unknown', 0];
     }
 }

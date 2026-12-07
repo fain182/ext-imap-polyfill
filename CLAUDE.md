@@ -20,7 +20,7 @@ Run the suites through these targets, not `vendor/bin/phpunit` with hand-started
 
 Strict layering, checked by phparkitect (`phparkitect.php`, `make arch`, and a CI job): breaking a dependency rule fails the build. Each layer only talks to the next:
 
-- **`src/functions.php`** — conditional (`function_exists`) one-liner shims. No logic beyond delegation, plus the user-facing `trigger_error` warning where ext-imap emits one (e.g. `imap_open`). Aliases (`imap_fetchtext`, `imap_listmailbox`, `imap_delete`…) call the canonical function.
+- **`src/functions.php`** — conditional (`function_exists`) one-liner shims. No logic beyond delegation, plus the user-facing warning where ext-imap emits one (e.g. `imap_open`), raised with `Support\Diagnostics::warn()` so that an error handler receives `E_WARNING`. Aliases (`imap_fetchtext`, `imap_listmailbox`, `imap_delete`…) call the canonical function.
 - **`src/Session/`** — the imap_* contract layer, instantiated per call around an `\IMAP\Connection`:
   - `Session` — connection lifecycle: `open()` (static factory, the body of `imap_open`), close, reopen, ping, check, the message counts.
   - `Mailbox` — operations on messages in the currently selected folder (search, fetch*, flags, copy/move, append).
