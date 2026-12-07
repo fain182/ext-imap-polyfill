@@ -775,6 +775,228 @@ final class Pop3MailboxTest extends GreenmailTestCase
         imap_close($connection);
     }
 
+    /**
+     * mail_body() walks the part numbers over the parsed structure, and a
+     * number that leads nowhere is an empty string rather than an error.
+     */
+    public function test_a_section_the_parsed_structure_does_not_have_is_an_empty_string(): void
+    {
+        $count = $this->seedPop3(
+            "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n"
+            ."--B\r\n\r\nfirst\r\n"
+            ."--B\r\nContent-Type: message/rfc822\r\n\r\nSubject: inner\r\n\r\ninner body\r\n"
+            ."--B--\r\n"
+        );
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $this->assertSame('first', imap_fetchbody($connection, $count, '1'));
+        $this->assertSame('inner body', imap_fetchbody($connection, $count, '2.1'));
+        $this->assertSame('', imap_fetchbody($connection, $count, '3'));
+        $this->assertSame('', imap_fetchbody($connection, $count, '1.1'));
+        $this->assertSame('', imap_fetchbody($connection, $count, '2.2'));
+        $this->assertSame('', imap_fetchbody($connection, $count, '2.x'));
+        // imap_fetchmime() takes the section to the structure as it is.
+        $this->assertSame("Content-Type: message/rfc822\r\n\r\n", imap_fetchmime($connection, $count, '2'));
+        foreach (['3', '1.1', '2.2', '2.x', '0'] as $section) {
+            $this->assertSame('', imap_fetchmime($connection, $count, $section), "section {$section}");
+        }
+
+        imap_close($connection);
+    }
+
+    public function test_a_header_folded_with_a_tab_is_read_as_one_field(): void
+    {
+        $count = $this->seedPop3("MIME-Version: 1.0\r\nContent-Type: text/html;\r\n\tcharset=utf-8\r\n\r\n<p>body</p>\r\n");
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $structure = imap_fetchstructure($connection, $count);
+        $this->assertSame('HTML', $structure->subtype);
+        $this->assertSame(['CHARSET', 'utf-8'], [$structure->parameters[0]->attribute, $structure->parameters[0]->value]);
+
+        imap_close($connection);
+    }
+
+    public function test_an_unknown_mime_version_is_logged_and_the_message_still_read_as_mime(): void
+    {
+        $count = $this->seedPop3("MIME-Version: 2.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>body</p>\r\n");
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        imap_errors();
+
+        $this->assertSame('HTML', imap_fetchstructure($connection, $count)->subtype);
+        $this->assertSame(['Warning: message has unknown MIME version'], imap_errors());
+
+        imap_close($connection);
+    }
+
+    /**
+     * rfc822.h's MAXMIMEDEPTH is 50: the multipart one level past it is
+     * logged and kept as text, with the subtype and boundary it declared
+     * and none of the parts inside it.
+     */
+    public function test_a_multipart_nested_past_the_depth_limit_is_read_as_text(): void
+    {
+        $message = "Content-Type: text/plain\r\n\r\ndeep\r\n";
+        for ($level = 51; $level >= 0; $level--) {
+            $message = "Content-Type: multipart/mixed; boundary=b{$level}\r\n\r\n--b{$level}\r\n{$message}\r\n--b{$level}--\r\n";
+        }
+        $count = $this->seedPop3("MIME-Version: 1.0\r\n".$message);
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        imap_errors();
+
+        $body = imap_fetchstructure($connection, $count);
+        $this->assertSame(['Ignoring excessively deep MIME recursion'], imap_errors());
+
+        for ($level = 0; $level < 51; $level++) {
+            $this->assertSame(TYPEMULTIPART, $body->type, "level {$level}");
+            $body = $body->parts[0];
+        }
+
+        $this->assertSame(TYPETEXT, $body->type);
+        $this->assertSame('MIXED', $body->subtype);
+        $this->assertSame(['BOUNDARY', 'b51'], [$body->parameters[0]->attribute, $body->parameters[0]->value]);
+        $this->assertObjectNotHasProperty('parts', $body);
+
+        imap_close($connection);
+    }
+
+    /**
+     * A text body that declares no charset is given one from its bytes: the
+     * escape sequence that opens JIS X 0208 makes it ISO-2022-JP.
+     */
+    public function test_a_text_without_a_charset_is_iso_2022_jp_when_it_carries_the_escape(): void
+    {
+        $count = $this->seedPop3("Subject: Kanji in\r\n\r\n\x1b\$B\$3\$s\$K\$A\$O\x1b(B\r\n");
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $structure = imap_fetchstructure($connection, $count);
+        $this->assertSame('PLAIN', $structure->subtype);
+        $this->assertSame(1, $structure->lines);
+        $this->assertSame(['CHARSET', 'ISO-2022-JP'], [$structure->parameters[0]->attribute, $structure->parameters[0]->value]);
+
+        imap_close($connection);
+    }
+
+    /**
+     * A multipart and an embedded message may only be 7bit, 8bit or binary.
+     * Any other encoding is logged and the contents are parsed as they lie.
+     */
+    public function test_an_encoding_on_a_multipart_or_an_embedded_message_is_logged_and_ignored(): void
+    {
+        $count = $this->seedPop3(
+            "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+            ."--B\r\nContent-Type: message/rfc822\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nSubject: inner\r\n\r\ninner body\r\n"
+            ."--B--\r\n"
+        );
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        imap_errors();
+
+        $structure = imap_fetchstructure($connection, $count);
+        $this->assertSame([
+            'Ignoring nested encoding of multipart contents',
+            'Ignoring nested encoding of message contents',
+        ], imap_errors());
+        $this->assertSame(ENCBASE64, $structure->encoding);
+        $this->assertSame(ENCQUOTEDPRINTABLE, $structure->parts[0]->encoding);
+        $this->assertSame(TYPETEXT, $structure->parts[0]->parts[0]->type);
+        $this->assertSame('inner body', imap_fetchbody($connection, $count, '1.1'));
+
+        imap_close($connection);
+    }
+
+    /**
+     * What is and is not a delimiter: blanks may trail it, a line that only
+     * starts like one is text, and where the closing one never comes the
+     * last part runs to the end of the message.
+     */
+    public function test_a_delimiter_may_trail_blanks_and_the_closing_one_may_be_missing(): void
+    {
+        $count = $this->seedPop3(
+            "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=XX\r\n\r\n"
+            ."--XX \t\r\n\r\n-one dash\r\n--Xnot the boundary\r\nstill the first part\r\n"
+            ."--XX\r\n\r\nnever closed\r\n"
+        );
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $this->assertCount(2, imap_fetchstructure($connection, $count)->parts);
+        $this->assertSame("-one dash\r\n--Xnot the boundary\r\nstill the first part", imap_fetchbody($connection, $count, '1'));
+        $this->assertSame("never closed\r\n", imap_fetchbody($connection, $count, '2'));
+
+        imap_close($connection);
+    }
+
+    /**
+     * Inside a multipart/digest a part is a message unless it says
+     * otherwise.
+     */
+    public function test_a_digest_part_is_a_message_by_default(): void
+    {
+        $count = $this->seedPop3(
+            "MIME-Version: 1.0\r\nContent-Type: multipart/digest; boundary=B\r\n\r\n"
+            ."--B\r\n\r\nSubject: one\r\n\r\nbody one\r\n"
+            ."--B--\r\n"
+        );
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $structure = imap_fetchstructure($connection, $count);
+        $this->assertCount(1, $structure->parts);
+        $this->assertSame([TYPEMESSAGE, 'RFC822'], [$structure->parts[0]->type, $structure->parts[0]->subtype]);
+        $this->assertSame(TYPETEXT, $structure->parts[0]->parts[0]->type);
+        $this->assertSame('body one', imap_fetchbody($connection, $count, '1.1'));
+
+        imap_close($connection);
+    }
+
+    /**
+     * A multipart in which no delimiter is found still has one part: an
+     * empty text/plain in US-ASCII.
+     */
+    public function test_a_multipart_without_a_delimiter_has_one_empty_text_part(): void
+    {
+        $count = $this->seedPop3("MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\nno delimiter anywhere\r\n");
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $structure = imap_fetchstructure($connection, $count);
+        $this->assertCount(1, $structure->parts);
+        $part = $structure->parts[0];
+        $this->assertSame([TYPETEXT, 'PLAIN'], [$part->type, $part->subtype]);
+        $this->assertObjectNotHasProperty('bytes', $part);
+        $this->assertSame(['CHARSET', 'US-ASCII'], [$part->parameters[0]->attribute, $part->parameters[0]->value]);
+        $this->assertSame('', imap_fetchbody($connection, $count, '1'));
+
+        imap_close($connection);
+    }
+
+    /**
+     * A base64 text part that does not decode is left out of the search,
+     * and the parts after it are still read.
+     */
+    public function test_search_body_skips_a_base64_part_that_does_not_decode(): void
+    {
+        $marker = 'Pop3Bad64'.random_int(10000, 99999);
+        $count = $this->seedPop3(
+            "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n"
+            ."--B\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n=Broken{$marker}\r\n"
+            ."--B\r\nContent-Type: text/plain\r\n\r\nSound{$marker}\r\n"
+            ."--B--\r\n"
+        );
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $this->assertFalse(imap_search($connection, "BODY Broken{$marker}"));
+        $this->assertSame([$count], imap_search($connection, "BODY Sound{$marker}"));
+
+        imap_close($connection);
+    }
+
     private function seedPop3(string $message): int
     {
         self::seedClient()->getFolder('INBOX')->appendMessage($message);

@@ -94,6 +94,30 @@ final class DovecotThreadTest extends DovecotTestCase
     }
 
     /**
+     * Two replies to a message that is not in the mailbox: the server
+     * answers a thread that opens on a nested list, ((1)(2)), and the node
+     * standing in for the absent parent carries num 0.
+     */
+    public function test_a_thread_without_its_root_hangs_under_a_node_with_no_message(): void
+    {
+        $folderName = 'DcThread'.random_int(10000, 99999);
+        $folder = $this->makeFolder($folderName)->getFolder($folderName);
+        $folder->appendMessage("Message-ID: <a@example.com>\r\nReferences: <gone@example.com>\r\nSubject: One\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
+        $folder->appendMessage("Message-ID: <b@example.com>\r\nReferences: <gone@example.com>\r\nSubject: Two\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
+
+        $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
+
+        $this->assertSame([
+            '0.num' => 0, '0.next' => 1,
+            '1.num' => 1, '1.next' => 0, '1.branch' => 2,
+            '2.num' => 2, '2.next' => 0, '2.branch' => 0,
+            '0.branch' => 0,
+        ], imap_thread($connection));
+
+        imap_close($connection);
+    }
+
+    /**
      * @param array<string, int> $tree
      */
     private static function nodeWithNum(array $tree, int $num): ?int
