@@ -67,7 +67,9 @@ final class Envelope
         $parsed = [];
 
         foreach ($fields->lines() as [$header, $value]) {
-            $property = self::ADDRESS_HEADERS[$header] ?? null;
+            // rfc822_parse_msg_full() has an arm for ">From", the line an
+            // mbox writer escaped, and reads it as one more From.
+            $property = self::ADDRESS_HEADERS[$header === '>from' ? 'from' : $header] ?? null;
 
             if ($property === null) {
                 continue;

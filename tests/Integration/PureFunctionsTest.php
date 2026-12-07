@@ -708,6 +708,25 @@ final class PureFunctionsTest extends TestCase
     }
 
     /**
+     * ">From" is the one header rfc822_parse_msg_full() reads behind a ">":
+     * the line an mbox writer escaped is one more From, appended to any
+     * other. No other header is read that way.
+     */
+    public function test_rfc822_parse_headers_reads_an_escaped_from_line(): void
+    {
+        $alone = imap_rfc822_parse_headers(">From: a@b.com\r\nTo: c@d.com\r\n\r\n");
+        $this->assertSame('a@b.com', $alone->fromaddress);
+        $this->assertSame('a@b.com', $alone->senderaddress);
+
+        $second = imap_rfc822_parse_headers("From: x@y.z\r\n>from: a@b.com\r\n\r\n");
+        $this->assertSame('x@y.z, a@b.com', $second->fromaddress);
+
+        $others = imap_rfc822_parse_headers(">To: c@d.com\r\n>>From: a@b.com\r\n\r\n");
+        $this->assertObjectNotHasProperty('toaddress', $others);
+        $this->assertObjectNotHasProperty('fromaddress', $others);
+    }
+
+    /**
      * Return-Path is not one of the headers rfc822_parse_msg_full() knows:
      * its dispatch on "R" reads Reply-To and References and stops there, so
      * env->return_path stays NIL no matter what the header says. The property
