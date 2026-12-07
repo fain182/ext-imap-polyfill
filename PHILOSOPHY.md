@@ -59,8 +59,9 @@ all.
 ## Userland limits, accepted and documented once
 
 What a PHP function cannot do that an internal one can: `E_USER_WARNING`
-instead of `E_WARNING`, `TypeError` on `null`, no notices at request
-shutdown. These are listed in the README and not worked around.
+instead of `E_WARNING` when no error handler is installed, `TypeError` on
+`null`, no notices at request shutdown. These are listed in the README and
+not worked around.
 
 ## Out of scope, refused loudly
 
