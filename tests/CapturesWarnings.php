@@ -8,9 +8,8 @@ use ImapPolyfill\Support\Diagnostics;
  * Collects the diagnostics a call emits, for the paths where ext-imap warns
  * instead of recording an error.
  *
- * The text is the assertion, never the level: ext-imap emits E_WARNING from
- * C, and trigger_error() cannot, so the polyfill emits E_USER_WARNING and the
- * same test has to pass under `make parity`.
+ * The text is the assertion. The level is the same E_WARNING on both sides
+ * for as long as a handler is installed, which collecting does.
  */
 trait CapturesWarnings
 {

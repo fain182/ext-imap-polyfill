@@ -2,6 +2,8 @@
 
 namespace ImapPolyfill\Mime;
 
+use ImapPolyfill\Support\Diagnostics;
+
 /**
  * Modified UTF-7 (RFC 3501 §5.1.3) decoding.
  *
@@ -49,7 +51,7 @@ final class ModifiedUtf7
         $refusal = self::refusalOf($string);
 
         if ($refusal !== null) {
-            trigger_error("imap_utf7_decode(): {$refusal}", E_USER_WARNING);
+            Diagnostics::warn("imap_utf7_decode(): {$refusal}");
 
             return false;
         }

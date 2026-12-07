@@ -353,6 +353,29 @@ final class PureFunctionsTest extends TestCase
     }
 
     /**
+     * What a handler is handed for one of the extension's warnings: the
+     * level, and the line of the call that earned it.
+     */
+    public function test_a_warning_reaches_the_handler_as_e_warning_from_the_calling_line(): void
+    {
+        $raised = [];
+        set_error_handler(static function (int $severity, string $message, string $file, int $line) use (&$raised): bool {
+            $raised[] = [$severity, $file, $line];
+
+            return true;
+        });
+
+        try {
+            imap_utf7_decode('INBOX&');
+            $line = __LINE__ - 1;
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame([[E_WARNING, __FILE__, $line]], $raised);
+    }
+
+    /**
      * @return array<string, array{string, string|false, string|false}>
      */
     public static function modifiedUtf7RoundTrips(): array

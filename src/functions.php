@@ -26,7 +26,7 @@ if (!function_exists('imap_open')) {
         $connection = \ImapPolyfill\Session\Session::open($mailbox, $user, $password, $flags, $retries, $options);
 
         if ($connection === false) {
-            trigger_error("imap_open(): Couldn't open stream {$mailbox}", E_USER_WARNING);
+            \ImapPolyfill\Support\Diagnostics::warn("imap_open(): Couldn't open stream {$mailbox}");
         }
 
         return $connection;
@@ -574,7 +574,7 @@ if (!function_exists('imap_getacl')) {
         if ($acl === false) {
             // php_imap.c raises this one through php_error() rather than
             // php_error_docref(), so it carries no "imap_getacl(): " prefix.
-            trigger_error('c-client imap_getacl failed', E_USER_WARNING);
+            \ImapPolyfill\Support\Diagnostics::warn('c-client imap_getacl failed');
         }
 
         return $acl;
@@ -597,7 +597,7 @@ if (!function_exists('imap_get_quota')) {
         $quota = (new \ImapPolyfill\Session\MailboxHierarchy($imap))->getQuota($quota_root);
 
         if ($quota === false) {
-            trigger_error('imap_get_quota(): C-client imap_getquota failed', E_USER_WARNING);
+            \ImapPolyfill\Support\Diagnostics::warn('imap_get_quota(): C-client imap_getquota failed');
         }
 
         return $quota;
@@ -613,7 +613,7 @@ if (!function_exists('imap_get_quotaroot')) {
         $quota = (new \ImapPolyfill\Session\MailboxHierarchy($imap))->getQuotaRoot($mailbox);
 
         if ($quota === false) {
-            trigger_error('imap_get_quotaroot(): C-client imap_getquotaroot failed', E_USER_WARNING);
+            \ImapPolyfill\Support\Diagnostics::warn('imap_get_quotaroot(): C-client imap_getquotaroot failed');
         }
 
         return $quota;

@@ -12,6 +12,7 @@ use ImapPolyfill\Connection\LoginTrials;
 use ImapPolyfill\Connection\UidMode;
 use ImapPolyfill\Mailbox\MailboxSpec;
 use ImapPolyfill\Mailbox\Service;
+use ImapPolyfill\Support\Diagnostics;
 use ImapPolyfill\Support\ErrorStack;
 
 /**
@@ -546,7 +547,7 @@ final class Session
         // php_imap.c leaves the IMAP\Connection without one.
         if ($backend === false) {
             $this->connection->close();
-            trigger_error("imap_reopen(): Couldn't re-open stream", E_USER_WARNING);
+            Diagnostics::warn("imap_reopen(): Couldn't re-open stream");
 
             return false;
         }
