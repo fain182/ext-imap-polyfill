@@ -126,13 +126,6 @@ server answers; a `{host/nntp}` spec, since this package has no NNTP; and
 `imap_mail()` on Windows with no `sendmail_path` set, since it has no SMTP
 client either.
 
-**Warnings** reach an error handler as `E_WARNING`, as the extension's do.
-With no handler installed, or one that returns `false`, PHP reports them as
-`E_USER_WARNING`, the level userland can raise: `error_get_last()` and the
-error log show that one. The text is the same. A handler registered for
-other levels only, as in `set_error_handler($handler, E_DEPRECATED)`, is
-called too: the levels it asked for cannot be read from userland.
-
 **Errors nobody read** stay on the stack. The extension prints whatever
 `imap_errors()` never drained at the end of the request, as notices reading
 `PHP Request Shutdown: ... (errflg=N)`; a notice raised from userland cannot
