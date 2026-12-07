@@ -47,9 +47,6 @@ function answer(int $index, string $label, callable $call): void
     imap_errors();
     $warnings = [];
 
-    // The severity is not compared, only the text: this package raises
-    // E_USER_WARNING where the extension raises E_WARNING, and no
-    // userland function can do otherwise.
     set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
         $warnings[] = $message;
 

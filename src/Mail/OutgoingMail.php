@@ -2,6 +2,8 @@
 
 namespace ImapPolyfill\Mail;
 
+use ImapPolyfill\Support\Diagnostics;
+
 /**
  * The body of imap_mail(): a line-for-line port of php_imap.c's
  * _php_imap_mail() Unix path — validate, then pipe the hand-assembled
@@ -33,7 +35,7 @@ final class OutgoingMail
         }
         if ($message === '') {
             // Allowed, like the real extension — warn and send anyway.
-            trigger_error('imap_mail(): No message string in mail command', E_USER_WARNING);
+            Diagnostics::warn('imap_mail(): No message string in mail command');
         }
 
         $sendmailPath = ini_get('sendmail_path');
@@ -53,7 +55,7 @@ final class OutgoingMail
         $sendmail = \ImapPolyfill\Support\Diagnostics::discard(static fn () => popen($sendmailPath, 'w'));
 
         if ($sendmail === false) {
-            trigger_error('imap_mail(): Could not execute mail delivery program', E_USER_WARNING);
+            Diagnostics::warn('imap_mail(): Could not execute mail delivery program');
 
             return false;
         }

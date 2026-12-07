@@ -138,11 +138,10 @@ final class Mailbox
      */
     private function absent(string $function, UidMode $uidMode): bool
     {
-        trigger_error(
+        Diagnostics::warn(
             $uidMode === UidMode::Uid
                 ? "{$function}(): UID does not exist"
                 : "{$function}(): Bad message number",
-            E_USER_WARNING,
         );
 
         return false;
@@ -556,7 +555,7 @@ final class Mailbox
             [$handle, $warnings] = Diagnostics::collect(static fn () => fopen((string) $file, 'wb'));
 
             foreach ($warnings as $warning) {
-                trigger_error((string) preg_replace('/^fopen\(/', 'imap_savebody(', $warning), E_USER_WARNING);
+                Diagnostics::warn((string) preg_replace('/^fopen\(/', 'imap_savebody(', $warning));
             }
 
             if ($handle === false) {
@@ -669,7 +668,7 @@ final class Mailbox
             $status = $this->connection->selectOrExamine();
 
             if ($messageNum > $status->exists) {
-                trigger_error('imap_uid(): Bad message number', E_USER_WARNING);
+                Diagnostics::warn('imap_uid(): Bad message number');
 
                 return false;
             }
@@ -1025,7 +1024,7 @@ final class Mailbox
      */
     private static function emptyTree(): bool
     {
-        trigger_error('imap_thread(): Function returned an empty tree', E_USER_WARNING);
+        Diagnostics::warn('imap_thread(): Function returned an empty tree');
 
         return false;
     }

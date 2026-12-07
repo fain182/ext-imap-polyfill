@@ -4,6 +4,7 @@ namespace ImapPolyfill\Mime;
 
 use ImapPolyfill\Address\AddressList;
 use ImapPolyfill\Address\Rfc822Address;
+use ImapPolyfill\Support\Diagnostics;
 use ImapPolyfill\Support\ErrorStack;
 
 /**
@@ -37,7 +38,7 @@ final class ComposedMessage
         try {
             return self::render($envelope, $bodies);
         } catch (HeaderInjection $e) {
-            trigger_error("imap_mail_compose(): header injection attempt in {$e->field}", E_USER_WARNING);
+            Diagnostics::warn("imap_mail_compose(): header injection attempt in {$e->field}");
 
             return false;
         }
@@ -89,7 +90,7 @@ final class ComposedMessage
         // top one, so a multipart with a single component slips through and
         // only the zero-component case actually fails.
         if ($lastBody->type === TYPEMULTIPART && count($lastBody->parts) < 2) {
-            trigger_error('imap_mail_compose(): Cannot generate multipart e-mail without components.', E_USER_WARNING);
+            Diagnostics::warn('imap_mail_compose(): Cannot generate multipart e-mail without components.');
 
             return false;
         }
@@ -125,7 +126,7 @@ final class ComposedMessage
         if ($cookie === null) {
             $cookie = '-'; // c-client's "yucky default"; unreachable in practice, encodeBody7bit() always plants one
         } elseif (strlen($cookie) > self::MAX_BOUNDARY_LENGTH) {
-            trigger_error('imap_mail_compose(): The boundary should be no longer than 4kb', E_USER_WARNING);
+            Diagnostics::warn('imap_mail_compose(): The boundary should be no longer than 4kb');
 
             return false;
         }
@@ -558,7 +559,7 @@ final class ComposedMessage
     private static function stringValue(mixed $value): string
     {
         if (is_array($value)) {
-            trigger_error('Array to string conversion', E_USER_WARNING);
+            Diagnostics::warn('Array to string conversion');
 
             return 'Array';
         }
