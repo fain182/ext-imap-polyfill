@@ -60,8 +60,8 @@ all.
 
 What a PHP function cannot do that an internal one can: `E_USER_WARNING`
 instead of `E_WARNING` when no error handler is installed, `TypeError` on
-`null`, no notices at request shutdown. These are listed in the README and
-not worked around any further.
+`null`, no notices at request shutdown. These are accepted and not worked
+around any further.
 
 ## Out of scope, refused loudly
 
