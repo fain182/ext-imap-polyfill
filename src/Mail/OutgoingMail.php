@@ -60,23 +60,28 @@ final class OutgoingMail
             return false;
         }
 
+        $mail = '';
         if ($returnPath !== null && $returnPath !== '') {
             // ext-imap writes the return path as a literal From: header,
             // not as the envelope sender.
-            fwrite($sendmail, "From: {$returnPath}\n");
+            $mail .= "From: {$returnPath}\n";
         }
-        fwrite($sendmail, "To: {$to}\n");
+        $mail .= "To: {$to}\n";
         if ($cc !== null && $cc !== '') {
-            fwrite($sendmail, "Cc: {$cc}\n");
+            $mail .= "Cc: {$cc}\n";
         }
         if ($bcc !== null && $bcc !== '') {
-            fwrite($sendmail, "Bcc: {$bcc}\n");
+            $mail .= "Bcc: {$bcc}\n";
         }
-        fwrite($sendmail, "Subject: {$subject}\n");
+        $mail .= "Subject: {$subject}\n";
         if ($additionalHeaders !== null && $additionalHeaders !== '') {
-            fwrite($sendmail, "{$additionalHeaders}\n");
+            $mail .= "{$additionalHeaders}\n";
         }
-        fwrite($sendmail, "\n{$message}\n");
+        $mail .= "\n{$message}\n";
+
+        // A program that exits before reading everything: C's fprintf()
+        // fails without a word, PHP's fwrite() raises a notice.
+        Diagnostics::discard(static fn () => fwrite($sendmail, $mail));
 
         return pclose($sendmail) !== -1;
     }

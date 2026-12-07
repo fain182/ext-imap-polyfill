@@ -134,6 +134,20 @@ class ImapMailTest extends TestCase
     }
 
     /**
+     * More than a pipe holds, to a program that never reads: the write
+     * fails once the program is gone, and the extension says nothing of it.
+     */
+    public function test_says_nothing_when_the_delivery_program_stops_reading(): void
+    {
+        [$answer] = $this->sendInSubprocess(
+            "imap_mail('dest@example.test', 'Unread', str_repeat('x', 300000))",
+            'sleep 0.2'
+        );
+
+        $this->assertSame([true, []], $answer);
+    }
+
+    /**
      * Runs $call (an expression, no trailing semicolon) in a fresh php
      * process and returns what it answered with the warnings it raised,
      * then the message sendmail_path was handed. Left null, $sendmailPath
