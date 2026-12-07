@@ -12,9 +12,8 @@ use ImapPolyfill\Support\Diagnostics;
  * enforces its own $additional_headers policy, all of which would diverge
  * from the real extension's verbatim LF-terminated output. The real
  * extension's Windows build spoke SMTP (TSendMail) instead, which this
- * package has no client for: there, an unset sendmail_path throws rather
- * than answering the bare false a host configured for SMTP could make no
- * sense of.
+ * package has no client for: there, an empty sendmail_path throws rather
+ * than answering a true a host configured for SMTP could make no sense of.
  */
 final class OutgoingMail
 {
@@ -38,17 +37,14 @@ final class OutgoingMail
             Diagnostics::warn('imap_mail(): No message string in mail command');
         }
 
-        $sendmailPath = ini_get('sendmail_path');
-        if ($sendmailPath === false || $sendmailPath === '') {
-            // On Windows this is not a missing configuration, it is the
-            // wrong one to be looking for: the extension's build there sent
-            // over SMTP and never read this ini, so a host set up for it
-            // would get a bare false with nothing to go on.
-            if (PHP_OS_FAMILY === 'Windows') {
-                throw \ImapPolyfill\Support\UnsupportedFeature::smtp();
-            }
-
-            return false;
+        $sendmailPath = (string) ini_get('sendmail_path');
+        // On Windows an empty sendmail_path is not a missing configuration,
+        // it is the wrong one to be looking for: the extension's build there
+        // sent over SMTP and never read this ini. Anywhere else the
+        // extension runs the empty command, which succeeds, and answers true
+        // for a message nobody received.
+        if ($sendmailPath === '' && PHP_OS_FAMILY === 'Windows') {
+            throw \ImapPolyfill\Support\UnsupportedFeature::smtp();
         }
 
         // C's popen() reports nothing through PHP; PHP's does.
@@ -60,23 +56,28 @@ final class OutgoingMail
             return false;
         }
 
+        $mail = '';
         if ($returnPath !== null && $returnPath !== '') {
             // ext-imap writes the return path as a literal From: header,
             // not as the envelope sender.
-            fwrite($sendmail, "From: {$returnPath}\n");
+            $mail .= "From: {$returnPath}\n";
         }
-        fwrite($sendmail, "To: {$to}\n");
+        $mail .= "To: {$to}\n";
         if ($cc !== null && $cc !== '') {
-            fwrite($sendmail, "Cc: {$cc}\n");
+            $mail .= "Cc: {$cc}\n";
         }
         if ($bcc !== null && $bcc !== '') {
-            fwrite($sendmail, "Bcc: {$bcc}\n");
+            $mail .= "Bcc: {$bcc}\n";
         }
-        fwrite($sendmail, "Subject: {$subject}\n");
+        $mail .= "Subject: {$subject}\n";
         if ($additionalHeaders !== null && $additionalHeaders !== '') {
-            fwrite($sendmail, "{$additionalHeaders}\n");
+            $mail .= "{$additionalHeaders}\n";
         }
-        fwrite($sendmail, "\n{$message}\n");
+        $mail .= "\n{$message}\n";
+
+        // A program that exits before reading everything: C's fprintf()
+        // fails without a word, PHP's fwrite() raises a notice.
+        Diagnostics::discard(static fn () => fwrite($sendmail, $mail));
 
         return pclose($sendmail) !== -1;
     }

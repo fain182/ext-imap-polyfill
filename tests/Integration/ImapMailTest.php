@@ -34,12 +34,12 @@ class ImapMailTest extends TestCase
 
     public function test_delivers_all_recipient_headers_and_the_body(): void
     {
-        [$output, $captured] = $this->sendInSubprocess(
+        [$answer, $captured] = $this->sendInSubprocess(
             "imap_mail('dest@example.test', 'A subject', 'the body',"
             ."'X-Custom: 1', 'copy@example.test', 'blind@example.test', 'sender@example.test')"
         );
 
-        $this->assertStringContainsString('RESULT:true', $output);
+        $this->assertSame([true, []], $answer);
         $this->assertSame(
             "From: sender@example.test\n"
             ."To: dest@example.test\n"
@@ -55,11 +55,11 @@ class ImapMailTest extends TestCase
 
     public function test_omits_the_optional_headers_when_not_given(): void
     {
-        [$output, $captured] = $this->sendInSubprocess(
+        [$answer, $captured] = $this->sendInSubprocess(
             "imap_mail('dest@example.test', 'Bare', 'hi')"
         );
 
-        $this->assertStringContainsString('RESULT:true', $output);
+        $this->assertSame([true, []], $answer);
         $this->assertSame(
             "To: dest@example.test\n"
             ."Subject: Bare\n"
@@ -69,14 +69,46 @@ class ImapMailTest extends TestCase
         );
     }
 
+    public function test_omits_the_optional_headers_given_as_empty_strings(): void
+    {
+        [$answer, $captured] = $this->sendInSubprocess(
+            "imap_mail('dest@example.test', 'Bare', 'hi', '', '', '', '')"
+        );
+
+        $this->assertSame([true, []], $answer);
+        $this->assertSame(
+            "To: dest@example.test\n"
+            ."Subject: Bare\n"
+            ."\n"
+            ."hi\n",
+            $captured
+        );
+    }
+
+    public function test_writes_the_additional_headers_and_the_body_as_given(): void
+    {
+        [$answer, $captured] = $this->sendInSubprocess(
+            'imap_mail(\'dest@example.test\', \'Verbatim\', "one\r\ntwo\n", "X-First: 1\r\nX-Second: 2")'
+        );
+
+        $this->assertSame([true, []], $answer);
+        $this->assertSame(
+            "To: dest@example.test\n"
+            ."Subject: Verbatim\n"
+            ."X-First: 1\r\nX-Second: 2\n"
+            ."\n"
+            ."one\r\ntwo\n\n",
+            $captured
+        );
+    }
+
     public function test_warns_but_still_delivers_when_the_message_is_empty(): void
     {
-        [$output, $captured] = $this->sendInSubprocess(
+        [$answer, $captured] = $this->sendInSubprocess(
             "imap_mail('dest@example.test', 'Empty', '')"
         );
 
-        $this->assertStringContainsString('No message string in mail command', $output);
-        $this->assertStringContainsString('RESULT:true', $output);
+        $this->assertSame([true, ['imap_mail(): No message string in mail command']], $answer);
         $this->assertSame(
             "To: dest@example.test\n"
             ."Subject: Empty\n"
@@ -87,33 +119,77 @@ class ImapMailTest extends TestCase
     }
 
     /**
-     * Runs $call (an expression, no trailing semicolon) in a fresh php
-     * process whose sendmail_path writes the composed message to a capture
-     * file; returns the process output (with RESULT:<bool> appended) and
-     * the captured message.
-     *
-     * @return array{string, string}
+     * The answer is pclose() not having failed, not the program's exit
+     * status. The sleep keeps the program alive until the message is in the
+     * pipe, so the write cannot race its exit.
      */
-    private function sendInSubprocess(string $call): array
+    public function test_answers_true_when_the_delivery_program_exits_non_zero(): void
+    {
+        [$answer] = $this->sendInSubprocess(
+            "imap_mail('dest@example.test', 'Refused', 'body')",
+            'sleep 0.2; exit 3'
+        );
+
+        $this->assertSame([true, []], $answer);
+    }
+
+    /**
+     * More than a pipe holds, to a program that never reads: the write
+     * fails once the program is gone, and the extension says nothing of it.
+     */
+    public function test_says_nothing_when_the_delivery_program_stops_reading(): void
+    {
+        [$answer] = $this->sendInSubprocess(
+            "imap_mail('dest@example.test', 'Unread', str_repeat('x', 300000))",
+            'sleep 0.2'
+        );
+
+        $this->assertSame([true, []], $answer);
+    }
+
+    /**
+     * _php_imap_mail() only gives up on a sendmail_path that is not set at
+     * all; an empty one is a command like any other, and the shell runs it.
+     */
+    public function test_answers_true_when_sendmail_path_is_empty(): void
+    {
+        [$answer] = $this->sendInSubprocess(
+            "imap_mail('dest@example.test', 'Nowhere', 'body')",
+            ''
+        );
+
+        $this->assertSame([true, []], $answer);
+    }
+
+    /**
+     * Runs $call (an expression, no trailing semicolon) in a fresh php
+     * process and returns what it answered with the warnings it raised,
+     * then the message sendmail_path was handed. Left null, $sendmailPath
+     * is a program that writes its stdin to the capture file.
+     *
+     * @return array{array{bool, list<string>}, string}
+     */
+    private function sendInSubprocess(string $call, ?string $sendmailPath = null): array
     {
         $captureFile = tempnam(sys_get_temp_dir(), 'imap_mail_');
         $this->assertIsString($captureFile);
 
         $autoload = dirname(__DIR__, 2).'/vendor/autoload.php';
         $code = 'require '.var_export($autoload, true).'; '
-            .'$result = '.rtrim($call, ';').'; '
-            .'echo "RESULT:", var_export($result, true);';
+            .'echo json_encode(\ImapPolyfill\Support\Diagnostics::collect(static fn () => '.rtrim($call, ';').'));';
         $command = sprintf(
             '%s -d sendmail_path=%s -d display_errors=1 -d error_reporting=E_ALL -r %s 2>&1',
             escapeshellarg(PHP_BINARY),
-            escapeshellarg('cat > '.$captureFile),
+            escapeshellarg($sendmailPath ?? 'cat > '.$captureFile),
             escapeshellarg($code)
         );
 
         try {
             $output = (string) shell_exec($command);
+            $answer = json_decode($output, true);
+            $this->assertIsArray($answer, $output);
 
-            return [$output, (string) file_get_contents($captureFile)];
+            return [$answer, (string) file_get_contents($captureFile)];
         } finally {
             if (is_file($captureFile)) {
                 unlink($captureFile);
