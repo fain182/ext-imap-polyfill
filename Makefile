@@ -256,7 +256,7 @@ parity: parity-build greenmail-up dovecot-up
 		-v $(CURDIR):/app:Z \
 		-v $(PARITY_VENDOR_VOLUME):/app/vendor \
 		$(PARITY_IMAGE) \
-		sh -c 'composer install --quiet && php -m | grep -q imap && vendor/bin/phpunit --testsuite integration $${FILTER:+--filter "$$FILTER"}'
+		sh -c 'composer install && php -m | grep -q imap && vendor/bin/phpunit --testsuite integration $${FILTER:+--filter "$$FILTER"}'
 
 ## Differential fuzzing of the connectionless functions: the same mutated
 ## corpus through this package and through the genuine extension in the
