@@ -1,6 +1,6 @@
 {
     "name": "fain182/ext-imap-polyfill",
-    "description": "Drop-in polyfill for the imap_* functions removed from PHP core in 8.4, built on directorytree/imapengine",
+    "description": "Drop-in polyfill for the imap_* functions removed from PHP core in 8.4, in pure PHP",
     "type": "library",
     "license": "MIT",
     "keywords": [
@@ -12,9 +12,11 @@
     ],
     "require": {
         "php": "^8.1",
-        "directorytree/imapengine": "^1.29.3"
+        "symfony/polyfill-iconv": "^1.31",
+        "symfony/polyfill-mbstring": "^1.31"
     },
     "require-dev": {
+        "directorytree/imapengine": "^1.29.3",
         "phparkitect/phparkitect": "^1.3",
         "phpstan/phpstan": "^2.2",
         "phpunit/phpunit": "^10.5",

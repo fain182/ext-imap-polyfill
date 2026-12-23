@@ -20,7 +20,7 @@ class ImapOpenReadOnlyTest extends TestCase
         }
 
         $backend = new \ImapPolyfill\Connection\Protocol(
-            new \ImapPolyfill\Connection\Imap\ImapEngineConnection(new \DirectoryTree\ImapEngine\Connection\Streams\ImapStream()),
+            new \ImapPolyfill\Connection\Imap\ImapConnection(new \ImapPolyfill\Tests\Support\FakeTransport(['* OK ready'])),
             'example.com',
         );
         $connection = \IMAP\Connection::forSession($backend, 'INBOX', '{example.com:143/imap', 'user', readOnly: true);
@@ -35,7 +35,7 @@ class ImapOpenReadOnlyTest extends TestCase
         }
 
         $backend = new \ImapPolyfill\Connection\Protocol(
-            new \ImapPolyfill\Connection\Imap\ImapEngineConnection(new \DirectoryTree\ImapEngine\Connection\Streams\ImapStream()),
+            new \ImapPolyfill\Connection\Imap\ImapConnection(new \ImapPolyfill\Tests\Support\FakeTransport(['* OK ready'])),
             'example.com',
         );
         $connection = \IMAP\Connection::forSession($backend, 'INBOX', '{example.com:143/imap', 'user');

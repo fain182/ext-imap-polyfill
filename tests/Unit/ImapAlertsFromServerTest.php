@@ -2,8 +2,9 @@
 
 namespace ImapPolyfill\Tests\Unit;
 
-use ImapPolyfill\Connection\Imap\ImapEngineConnection;
+use ImapPolyfill\Connection\Imap\ImapConnection;
 use ImapPolyfill\Tests\ResetsErrorStack;
+use ImapPolyfill\Tests\Support\FakeTransport;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -34,12 +35,9 @@ class ImapAlertsFromServerTest extends TestCase
     /**
      * @param string[] $responses replies the fake server sends after its greeting
      */
-    private function connectionServing(array $responses): ImapEngineConnection
+    private function connectionServing(array $responses): ImapConnection
     {
-        $connection = ImapEngineConnection::fake(['* OK IMAP4rev1 ready', ...$responses]);
-        $connection->connect('fake.example.com');
-
-        return $connection;
+        return new ImapConnection(new FakeTransport(['* OK IMAP4rev1 ready', ...$responses]));
     }
 
     public function test_an_untagged_alert_reaches_imap_alerts(): void
@@ -49,7 +47,7 @@ class ImapAlertsFromServerTest extends TestCase
             'TAG1 OK NOOP completed',
         ]);
 
-        $connection->noop();
+        $connection->sendAndCollect('NOOP');
 
         $this->assertSame(['[ALERT] Mailbox is over quota'], imap_alerts());
     }
@@ -60,11 +58,7 @@ class ImapAlertsFromServerTest extends TestCase
      */
     public function test_an_alert_in_the_greeting_is_recorded(): void
     {
-        $connection = ImapEngineConnection::fake([
-            '* OK [ALERT] Password expires tomorrow',
-        ]);
-
-        $connection->connect('fake.example.com');
+        new ImapConnection(new FakeTransport(['* OK [ALERT] Password expires tomorrow']));
 
         $this->assertSame(['[ALERT] Password expires tomorrow'], imap_alerts());
     }
@@ -77,7 +71,7 @@ class ImapAlertsFromServerTest extends TestCase
             'TAG1 OK NOOP completed',
         ]);
 
-        $connection->noop();
+        $connection->sendAndCollect('NOOP');
 
         $this->assertFalse(imap_alerts());
     }
@@ -92,7 +86,7 @@ class ImapAlertsFromServerTest extends TestCase
             'TAG1 OK [ALERT] Take note of this',
         ]);
 
-        $connection->noop();
+        $connection->sendAndCollect('NOOP');
 
         $this->assertFalse(imap_alerts());
     }
@@ -105,7 +99,7 @@ class ImapAlertsFromServerTest extends TestCase
             'TAG1 OK NOOP completed',
         ]);
 
-        $connection->noop();
+        $connection->sendAndCollect('NOOP');
 
         $this->assertSame(['[ALERT] First', '[ALERT] Second'], imap_alerts());
     }

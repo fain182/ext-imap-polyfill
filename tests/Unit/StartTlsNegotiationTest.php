@@ -2,8 +2,8 @@
 
 namespace ImapPolyfill\Tests\Unit;
 
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
-use ImapPolyfill\Connection\Imap\ImapEngineConnection;
+use ImapPolyfill\Connection\Imap\ImapConnection;
+use ImapPolyfill\Tests\Support\FakeTransport;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -14,7 +14,7 @@ use PHPUnit\Framework\TestCase;
  */
 class StartTlsNegotiationTest extends TestCase
 {
-    private FakeStream $stream;
+    private FakeTransport $stream;
 
     protected function setUp(): void
     {
@@ -26,11 +26,9 @@ class StartTlsNegotiationTest extends TestCase
     /**
      * @param string[] $capabilities the atoms of the CAPABILITY answer
      */
-    private function connectionServing(array $capabilities): ImapEngineConnection
+    private function connectionServing(array $capabilities): ImapConnection
     {
-        $this->stream = new FakeStream();
-        $this->stream->open();
-        $this->stream->feed([
+        $this->stream = new FakeTransport([
             '* OK IMAP4rev1 ready',
             '* CAPABILITY '.implode(' ', $capabilities),
             'TAG1 OK CAPABILITY completed',
@@ -39,10 +37,7 @@ class StartTlsNegotiationTest extends TestCase
             'TAG3 OK CAPABILITY completed',
         ]);
 
-        $connection = new ImapEngineConnection($this->stream);
-        $connection->connect('fake.example.com');
-
-        return $connection;
+        return new ImapConnection($this->stream);
     }
 
     /**

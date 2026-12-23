@@ -2,9 +2,9 @@
 
 namespace ImapPolyfill\Tests;
 
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
-use ImapPolyfill\Connection\Imap\ImapEngineConnection;
+use ImapPolyfill\Connection\Imap\ImapConnection;
 use ImapPolyfill\Connection\Protocol;
+use ImapPolyfill\Tests\Support\FakeTransport;
 
 /**
  * A connection whose server is a queue of replies, for the wire behaviour no
@@ -13,7 +13,7 @@ use ImapPolyfill\Connection\Protocol;
  */
 trait SpeaksToAFakeServer
 {
-    private FakeStream $stream;
+    private FakeTransport $stream;
 
     protected function setUp(): void
     {
@@ -25,16 +25,11 @@ trait SpeaksToAFakeServer
     /**
      * @param string[] $responses replies the fake server sends after its greeting
      */
-    private function connectionServing(array $responses): ImapEngineConnection
+    private function connectionServing(array $responses): ImapConnection
     {
-        $this->stream = new FakeStream();
-        $this->stream->open();
-        $this->stream->feed(['* OK IMAP4rev1 ready', ...$responses]);
+        $this->stream = new FakeTransport(['* OK IMAP4rev1 ready', ...$responses]);
 
-        $connection = new ImapEngineConnection($this->stream);
-        $connection->connect('fake.example.com');
-
-        return $connection;
+        return new ImapConnection($this->stream);
     }
 
     /**

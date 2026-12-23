@@ -17,7 +17,7 @@ return static function (Config $config): void {
     $rules[] = Rule::allClasses()
         ->except(
             'ImapPolyfill\Connection\MessageCache',
-            'ImapPolyfill\Connection\Imap\ImapEngineConnection',
+            'ImapPolyfill\Connection\Imap\ImapConnection',
             'ImapPolyfill\Connection\Protocol',
             'ImapPolyfill\Connection\Pop3\Pop3Backend',
         )
@@ -26,11 +26,16 @@ return static function (Config $config): void {
         ->because('only the backend sees the responses that change it (untagged EXISTS, RECENT and EXPUNGE over IMAP; STAT and expunge over POP3), and a count or uid read from it anywhere else is a second copy that goes stale');
 
     $rules[] = Rule::allClasses()
+        ->that(new ResideInOneOfTheseNamespaces('ImapPolyfill', 'IMAP'))
+        ->should(new NotDependsOnTheseNamespaces(['DirectoryTree\ImapEngine']))
+        ->because('it is a development dependency, the client that seeds the fixtures, and is not there when the package is installed');
+
+    $rules[] = Rule::allClasses()
         ->except('ImapPolyfill\Connection\Protocol')
         ->that(new ResideInOneOfTheseNamespaces('ImapPolyfill', 'IMAP'))
         ->andThat(new NotResideInTheseNamespaces('ImapPolyfill\Connection\Imap'))
-        ->should(new NotDependsOnTheseNamespaces(['DirectoryTree\ImapEngine']))
-        ->because('replacing the IMAP library must stay a change to the wire layer, so the layers above catch and type only the polyfill\'s own classes');
+        ->should(new NotDependsOnTheseNamespaces(['ImapPolyfill\Connection\Imap']))
+        ->because('replacing the IMAP client must stay a change to the wire layer, so the layers above reach it only through ConnectionBackend');
 
     $rules[] = Rule::allClasses()
         ->that(new ResideInOneOfTheseNamespaces('ImapPolyfill\Session'))
