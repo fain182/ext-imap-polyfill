@@ -941,32 +941,32 @@ final class Protocol implements ConnectionBackend
 
     /**
      * imap_send_astring(): an atom where nothing in the value needs more, a
-     * quoted string for the empty value, a control character or an atom
-     * special, and a literal for anything a quoted string cannot carry —
-     * 8-bit bytes, NUL, CR, LF, and the quote and backslash IMAP2 had no
-     * escape for.
+     * quoted string for the empty value or an atom special, and a literal
+     * for anything a quoted string cannot carry — 8-bit bytes, NUL, CR, LF,
+     * and the quote and backslash IMAP2 had no escape for. A control
+     * character goes out as a literal too, where c-client quotes it:
+     * ImapEngine refuses one anywhere in a command line.
      *
      * @return string|array{0: string, 1: string}
      */
     private static function searchString(string $value): string|array
     {
-        if (strpbrk($value, "\0\r\n\"\\") !== false || preg_match('/[\x80-\xFF]/', $value) === 1) {
+        if (preg_match('/[\x00-\x1F\x7F-\xFF"\\\\]/', $value) === 1) {
             return ['{'.strlen($value).'}', $value];
         }
 
-        if ($value === '' || preg_match('/[\x00-\x20\x7F(){*%]/', $value) === 1) {
+        if ($value === '' || preg_match('/[ (){*%]/', $value) === 1) {
             return '"'.$value.'"';
         }
 
         return $value;
     }
 
-    private static function astring(string $value): string
+    /**
+     * @return string|array{0: string, 1: string}
+     */
+    private static function astring(string $value): string|array
     {
-        // Str::literal() answers a two-part literal, an array, for a value
-        // holding a line break — which is the one this refuses anyway, and
-        // refusing it here is what keeps that shape out of a return typed
-        // string.
         CommandArgument::assertOneCommand($value);
 
         return preg_match('/^[^\x00-\x20\x7F(){%*"\\\\\]]+$/', $value) === 1 ? $value : Str::literal($value);
