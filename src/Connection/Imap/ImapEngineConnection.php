@@ -273,23 +273,27 @@ final class ImapEngineConnection extends ImapConnection
      * exchange in its exception message instead, so every rejected command
      * is re-raised here.
      *
-     * ImapEngine's own method is not called, since it builds its exception
-     * itself. $callback is how its callers see each response on the way to
-     * the tagged one: authenticate() answers the XOAUTH2 error challenge
-     * from there.
+     * The rejection is recognised by the response being the tagged one, not
+     * by which of ImapEngine's assertions was waiting: a server may answer
+     * the announcement of a literal with the tagged response, and that one
+     * is read by assertContinuationResponse().
+     *
+     * @template T of Response
+     *
+     * @param callable(Response): bool $filter
+     * @param callable(T): bool $assertion
+     * @param callable(T): \Throwable $exception
+     *
+     * @return T
      */
-    protected function assertTaggedResponse(string $tag, ?callable $callback = null): TaggedResponse
+    protected function assertNextResponse(callable $filter, callable $assertion, callable $exception): Response
     {
-        return $this->assertNextResponse(
-            function (Response $response) use ($tag, $callback): bool {
-                if ($callback !== null) {
-                    $callback($response);
-                }
-
-                return $response instanceof TaggedResponse && $response->tag()->is($tag);
-            },
-            fn (TaggedResponse $response): bool => $response->successful(),
-            self::failure(...),
+        return parent::assertNextResponse(
+            $filter,
+            $assertion,
+            static fn (Response $response): \Throwable => $response instanceof TaggedResponse
+                ? self::failure($response)
+                : $exception($response),
         );
     }
 
