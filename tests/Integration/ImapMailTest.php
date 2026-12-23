@@ -102,6 +102,38 @@ class ImapMailTest extends TestCase
         );
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(["\n"])]
+    #[\PHPUnit\Framework\Attributes\TestWith(["\r"])]
+    #[\PHPUnit\Framework\Attributes\TestWith(["\r\n"])]
+    public function test_a_line_break_in_a_header_value_adds_no_header(string $break): void
+    {
+        if (extension_loaded('imap')) {
+            $this->markTestSkipped('The real extension writes the line break out.');
+        }
+
+        $arguments = [
+            'to' => "dest@example.test{$break}X-To: 1{$break}",
+            'subject' => "A subject{$break}X-Subject: 1{$break}",
+            'message' => 'the body',
+            'cc' => "copy@example.test{$break}X-Cc: 1{$break}",
+            'bcc' => "blind@example.test{$break}X-Bcc: 1{$break}",
+            'return_path' => "sender@example.test{$break}X-From: 1{$break}",
+        ];
+        [$answer, $captured] = $this->sendInSubprocess('imap_mail(...'.var_export($arguments, true).')');
+
+        $this->assertSame([true, []], $answer);
+        $this->assertSame(
+            "From: sender@example.test X-From: 1\n"
+            ."To: dest@example.test X-To: 1\n"
+            ."Cc: copy@example.test X-Cc: 1\n"
+            ."Bcc: blind@example.test X-Bcc: 1\n"
+            ."Subject: A subject X-Subject: 1\n"
+            ."\n"
+            ."the body\n",
+            $captured
+        );
+    }
+
     public function test_warns_but_still_delivers_when_the_message_is_empty(): void
     {
         [$answer, $captured] = $this->sendInSubprocess(

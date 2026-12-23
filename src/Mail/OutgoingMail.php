@@ -6,7 +6,8 @@ use ImapPolyfill\Support\Diagnostics;
 
 /**
  * The body of imap_mail(): a line-for-line port of php_imap.c's
- * _php_imap_mail() Unix path — validate, then pipe the hand-assembled
+ * _php_imap_mail() Unix path, except for line breaks in a header value
+ * (see toOneLine()) — validate, then pipe the hand-assembled
  * header block and body into sendmail_path. Deliberately NOT delegated to
  * mail(): mail() rewrites header order, terminates lines with CRLF, and
  * enforces its own $additional_headers policy, all of which would diverge
@@ -32,6 +33,13 @@ final class OutgoingMail
         if ($subject === '') {
             throw new \ValueError('imap_mail(): Argument #2 ($subject) cannot be empty');
         }
+
+        $to = self::toOneLine($to);
+        $subject = self::toOneLine($subject);
+        $cc = self::toOneLine($cc ?? '');
+        $bcc = self::toOneLine($bcc ?? '');
+        $returnPath = self::toOneLine($returnPath ?? '');
+
         if ($message === '') {
             // Allowed, like the real extension — warn and send anyway.
             Diagnostics::warn('imap_mail(): No message string in mail command');
@@ -57,16 +65,16 @@ final class OutgoingMail
         }
 
         $mail = '';
-        if ($returnPath !== null && $returnPath !== '') {
+        if ($returnPath !== '') {
             // ext-imap writes the return path as a literal From: header,
             // not as the envelope sender.
             $mail .= "From: {$returnPath}\n";
         }
         $mail .= "To: {$to}\n";
-        if ($cc !== null && $cc !== '') {
+        if ($cc !== '') {
             $mail .= "Cc: {$cc}\n";
         }
-        if ($bcc !== null && $bcc !== '') {
+        if ($bcc !== '') {
             $mail .= "Bcc: {$bcc}\n";
         }
         $mail .= "Subject: {$subject}\n";
@@ -80,5 +88,16 @@ final class OutgoingMail
         Diagnostics::discard(static fn () => fwrite($sendmail, $mail));
 
         return pclose($sendmail) !== -1;
+    }
+
+    /**
+     * The extension writes these values as given, so a line break in one,
+     * such as a subject taken from a web form, adds headers to the message.
+     * mail() puts a space in its place too. $additionalHeaders does not come
+     * through here: it is a header block already.
+     */
+    private static function toOneLine(string $value): string
+    {
+        return str_replace(["\r\n", "\r", "\n"], ' ', rtrim($value, "\r\n"));
     }
 }
