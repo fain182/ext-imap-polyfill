@@ -178,23 +178,24 @@ final class ImapEngineConnection extends ImapConnection
      * Certificate validation has to be in the context from the start: the
      * socket is opened in cleartext and only meets a certificate later, at
      * the STARTTLS upgrade, by which time the context is fixed. ImapEngine
-     * sets these for implicitly encrypted transports only, so
-     * /novalidate-cert would go missing on exactly the upgraded connections.
+     * sets none for a plain tcp socket, so /novalidate-cert would go missing
+     * on exactly the upgraded connections.
      *
-     * @param array<string, mixed> $proxy
+     * @param array<string, mixed> $options
      *
      * @return array<string, mixed>
      */
-    protected function getDefaultSocketOptions(string $transport, array $proxy = [], bool $validateCert = true): array
+    protected function getSocketOptions(string $transport, array $options = []): array
     {
-        $options = parent::getDefaultSocketOptions($transport, $proxy, $validateCert);
+        $socketOptions = parent::getSocketOptions($transport, $options);
+        $validateCert = $options['validate_cert'] ?? true;
 
-        $options['ssl'] = [
+        $socketOptions['ssl'] = [
             'verify_peer' => $validateCert,
             'verify_peer_name' => $validateCert,
-        ] + ($options['ssl'] ?? []);
+        ] + ($socketOptions['ssl'] ?? []);
 
-        return $options;
+        return $socketOptions;
     }
 
     /**
@@ -272,14 +273,28 @@ final class ImapEngineConnection extends ImapConnection
      * exchange in its exception message instead, so every rejected command
      * is re-raised here.
      *
-     * The caller's own exception factory is deliberately discarded: the
-     * only one ImapEngine passes is login()'s, which exists to redact the
-     * command it echoes, and the server's response text never carries the
-     * password to begin with.
+     * The rejection is recognised by the response being the tagged one, not
+     * by which of ImapEngine's assertions was waiting: a server may answer
+     * the announcement of a literal with the tagged response, and that one
+     * is read by assertContinuationResponse().
+     *
+     * @template T of Response
+     *
+     * @param callable(Response): bool $filter
+     * @param callable(T): bool $assertion
+     * @param callable(T): \Throwable $exception
+     *
+     * @return T
      */
-    protected function assertTaggedResponse(string $tag, ?callable $exception = null): TaggedResponse
+    protected function assertNextResponse(callable $filter, callable $assertion, callable $exception): Response
     {
-        return parent::assertTaggedResponse($tag, self::failure(...));
+        return parent::assertNextResponse(
+            $filter,
+            $assertion,
+            static fn (Response $response): \Throwable => $response instanceof TaggedResponse
+                ? self::failure($response)
+                : $exception($response),
+        );
     }
 
     private static function failure(TaggedResponse $response): CommandFailedException

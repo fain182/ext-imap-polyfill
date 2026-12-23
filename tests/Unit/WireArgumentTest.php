@@ -41,9 +41,6 @@ class WireArgumentTest extends TestCase
             'X9 EXPUNGE',
         ];
 
-        // An astring is quoted where it has to be, and a value holding a
-        // line break is quoted as a literal — a shape this refusal keeps
-        // out of the one place that answers a plain string.
         yield 'a search charset' => [
             fn (Protocol $p) => $p->search(SearchProgram::parse('SEEN'), UidMode::Msgno, "UTF-8\r\nX9 LOGOUT"),
             'X9 LOGOUT',
@@ -100,6 +97,40 @@ class WireArgumentTest extends TestCase
 
         $this->stream->assertWritten('TAG1 CREATE {13}');
         $this->stream->assertWritten("Archive\r\n2025");
+    }
+
+    /**
+     * ImapEngine refuses a control character anywhere in a command line, so
+     * a quoted string cannot carry one. A literal can: its bytes are not
+     * part of the line.
+     */
+    public function test_a_search_string_holding_a_control_character_travels_as_a_literal(): void
+    {
+        $protocol = $this->protocolServing([
+            '+ Ready for literal data',
+            '* SEARCH 2',
+            'TAG1 OK SEARCH completed',
+        ]);
+
+        $this->assertSame([2], $protocol->search(SearchProgram::parse("SUBJECT \"a\tb\""), UidMode::Msgno));
+
+        $this->stream->assertWritten('TAG1 SEARCH SUBJECT {3}');
+        $this->stream->assertWritten("a\tb");
+    }
+
+    public function test_an_acl_identifier_holding_a_control_character_travels_as_a_literal(): void
+    {
+        $protocol = $this->protocolServing([
+            '* CAPABILITY IMAP4rev1 ACL',
+            'TAG1 OK CAPABILITY completed',
+            '+ Ready for literal data',
+            'TAG2 OK SETACL completed',
+        ]);
+
+        $protocol->setAcl('INBOX', "a\tb", 'lr');
+
+        $this->stream->assertWritten('TAG2 SETACL INBOX {3}');
+        $this->stream->assertWritten("a\tb lr");
     }
 
     /** The user-facing half: true whatever happened, reason on the stack. */
