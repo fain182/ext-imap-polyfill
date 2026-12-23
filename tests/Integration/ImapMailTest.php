@@ -102,6 +102,22 @@ class ImapMailTest extends TestCase
         );
     }
 
+    public function test_keeps_folded_header_values_folded(): void
+    {
+        [$answer, $captured] = $this->sendInSubprocess(
+            'imap_mail("one@example.test,\r\n two@example.test", "A folded\n\tsubject", \'hi\')'
+        );
+
+        $this->assertSame([true, []], $answer);
+        $this->assertSame(
+            "To: one@example.test,\r\n two@example.test\n"
+            ."Subject: A folded\n\tsubject\n"
+            ."\n"
+            ."hi\n",
+            $captured
+        );
+    }
+
     #[\PHPUnit\Framework\Attributes\TestWith(["\n"])]
     #[\PHPUnit\Framework\Attributes\TestWith(["\r"])]
     #[\PHPUnit\Framework\Attributes\TestWith(["\r\n"])]

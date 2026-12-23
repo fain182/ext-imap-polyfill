@@ -7,7 +7,7 @@ use ImapPolyfill\Support\Diagnostics;
 /**
  * The body of imap_mail(): a line-for-line port of php_imap.c's
  * _php_imap_mail() Unix path, except for line breaks in a header value
- * (see toOneLine()) — validate, then pipe the hand-assembled
+ * (see toHeaderValue()) — validate, then pipe the hand-assembled
  * header block and body into sendmail_path. Deliberately NOT delegated to
  * mail(): mail() rewrites header order, terminates lines with CRLF, and
  * enforces its own $additional_headers policy, all of which would diverge
@@ -34,11 +34,11 @@ final class OutgoingMail
             throw new \ValueError('imap_mail(): Argument #2 ($subject) cannot be empty');
         }
 
-        $to = self::toOneLine($to);
-        $subject = self::toOneLine($subject);
-        $cc = self::toOneLine($cc ?? '');
-        $bcc = self::toOneLine($bcc ?? '');
-        $returnPath = self::toOneLine($returnPath ?? '');
+        $to = self::toHeaderValue($to);
+        $subject = self::toHeaderValue($subject);
+        $cc = self::toHeaderValue($cc ?? '');
+        $bcc = self::toHeaderValue($bcc ?? '');
+        $returnPath = self::toHeaderValue($returnPath ?? '');
 
         if ($message === '') {
             // Allowed, like the real extension — warn and send anyway.
@@ -93,11 +93,14 @@ final class OutgoingMail
     /**
      * The extension writes these values as given, so a line break in one,
      * such as a subject taken from a web form, adds headers to the message.
-     * mail() puts a space in its place too. $additionalHeaders does not come
-     * through here: it is a header block already.
+     * A break followed by a space or a tab only folds the header, and stays:
+     * a long recipient list needs it to keep within the line length servers
+     * accept. $additionalHeaders does not come through here: it is a header
+     * block already.
      */
-    private static function toOneLine(string $value): string
+    private static function toHeaderValue(string $value): string
     {
-        return str_replace(["\r\n", "\r", "\n"], ' ', rtrim($value, "\r\n"));
+        // Atomic, or the CR of a folded CRLF would match on its own.
+        return preg_replace('/(?>\r\n|\r|\n)(?![ \t])/', ' ', rtrim($value, "\r\n"));
     }
 }
