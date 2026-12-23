@@ -178,23 +178,24 @@ final class ImapEngineConnection extends ImapConnection
      * Certificate validation has to be in the context from the start: the
      * socket is opened in cleartext and only meets a certificate later, at
      * the STARTTLS upgrade, by which time the context is fixed. ImapEngine
-     * sets these for implicitly encrypted transports only, so
-     * /novalidate-cert would go missing on exactly the upgraded connections.
+     * sets none for a plain tcp socket, so /novalidate-cert would go missing
+     * on exactly the upgraded connections.
      *
-     * @param array<string, mixed> $proxy
+     * @param array<string, mixed> $options
      *
      * @return array<string, mixed>
      */
-    protected function getDefaultSocketOptions(string $transport, array $proxy = [], bool $validateCert = true): array
+    protected function getSocketOptions(string $transport, array $options = []): array
     {
-        $options = parent::getDefaultSocketOptions($transport, $proxy, $validateCert);
+        $socketOptions = parent::getSocketOptions($transport, $options);
+        $validateCert = $options['validate_cert'] ?? true;
 
-        $options['ssl'] = [
+        $socketOptions['ssl'] = [
             'verify_peer' => $validateCert,
             'verify_peer_name' => $validateCert,
-        ] + ($options['ssl'] ?? []);
+        ] + ($socketOptions['ssl'] ?? []);
 
-        return $options;
+        return $socketOptions;
     }
 
     /**
@@ -272,14 +273,24 @@ final class ImapEngineConnection extends ImapConnection
      * exchange in its exception message instead, so every rejected command
      * is re-raised here.
      *
-     * The caller's own exception factory is deliberately discarded: the
-     * only one ImapEngine passes is login()'s, which exists to redact the
-     * command it echoes, and the server's response text never carries the
-     * password to begin with.
+     * ImapEngine's own method is not called, since it builds its exception
+     * itself. $callback is how its callers see each response on the way to
+     * the tagged one: authenticate() answers the XOAUTH2 error challenge
+     * from there.
      */
-    protected function assertTaggedResponse(string $tag, ?callable $exception = null): TaggedResponse
+    protected function assertTaggedResponse(string $tag, ?callable $callback = null): TaggedResponse
     {
-        return parent::assertTaggedResponse($tag, self::failure(...));
+        return $this->assertNextResponse(
+            function (Response $response) use ($tag, $callback): bool {
+                if ($callback !== null) {
+                    $callback($response);
+                }
+
+                return $response instanceof TaggedResponse && $response->tag()->is($tag);
+            },
+            fn (TaggedResponse $response): bool => $response->successful(),
+            self::failure(...),
+        );
     }
 
     private static function failure(TaggedResponse $response): CommandFailedException
