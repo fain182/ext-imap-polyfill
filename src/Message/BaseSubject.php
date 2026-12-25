@@ -33,7 +33,8 @@ final class BaseSubject
 
         // Lowercasing isn't part of mail_strip_subject() — c-client
         // compares base subjects case-insensitively afterwards, which
-        // grouping and ordering on the lowercased form reproduces.
+        // grouping and ordering on the lowercased form reproduces. ASCII
+        // only: an "É" that was not in an encoded word keeps its case.
         return new self(strtolower($text), $isReplyOrForward);
     }
 
@@ -60,7 +61,7 @@ final class BaseSubject
 
         // Step 1 starts from the decoded subject (utf8_mime2text()), so an
         // encoded "Re:" is a reply like any other.
-        $subject = MimeText::decode($subject);
+        $subject = MimeText::decode($subject, foldCase: true);
 
         $size = strlen($subject);
         $buffer = $subject."\0";

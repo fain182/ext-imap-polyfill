@@ -2,17 +2,10 @@
 
 namespace ImapPolyfill\Connection;
 
-use DirectoryTree\ImapEngine\Connection\Responses\Data\Data;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ResponseCodeData;
-use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Tokens\Nil;
-use DirectoryTree\ImapEngine\Connection\Tokens\Number;
-use DirectoryTree\ImapEngine\Connection\Tokens\Token;
-use DirectoryTree\ImapEngine\Exceptions\ImapConnectionFailedException;
-use DirectoryTree\ImapEngine\Support\Str;
-use ImapPolyfill\Connection\Imap\ImapEngineConnection;
-use ImapPolyfill\Connection\Imap\TimedStream;
+use ImapPolyfill\Connection\Imap\ImapConnection;
+use ImapPolyfill\Connection\Imap\Literal;
+use ImapPolyfill\Connection\Imap\Response;
+use ImapPolyfill\Connection\Imap\SocketTransport;
 use ImapPolyfill\Mailbox\MailboxSpec;
 use ImapPolyfill\Message\BodyPart;
 use ImapPolyfill\Message\Envelope;
@@ -25,11 +18,9 @@ use ImapPolyfill\Support\CommandArgument;
 use ImapPolyfill\Support\Timeouts;
 
 /**
- * The ConnectionBackend an \IMAP\Connection speaks IMAP through, and the
- * gateway to the raw wire it speaks over: it builds every command the
- * polyfill needs — including the ones ImapEngine has no method for (LSUB,
- * msgno-space SEARCH/FETCH/STORE/COPY, SETQUOTA) — and turns ImapEngine's
- * token trees into the plain arrays the imap_* layer consumes.
+ * The ConnectionBackend an \IMAP\Connection speaks IMAP through: it builds
+ * every command the polyfill needs and turns the responses into what the
+ * imap_* layer consumes.
  *
  * The two are one class because for IMAP there is nothing in between: a
  * separate backend forwarding each of these methods under a second name
@@ -48,51 +39,38 @@ final class Protocol implements ConnectionBackend
     private array $selectedFlags = [];
 
     public function __construct(
-        private readonly ImapEngineConnection $connection,
+        private readonly ImapConnection $connection,
         private readonly string $host,
     ) {
     }
 
-    /**
-     * Connects and logs in. ImapEngine's connection failures are translated
-     * here, where its exceptions stop.
-     */
+    /** Connects and logs in. */
     public static function dial(MailboxSpec $spec, Credentials $credentials): self
     {
-        $connection = new ImapEngineConnection(new TimedStream());
+        $encrypted = $spec->encryption() === 'ssl';
 
-        try {
-            $connection->connect($spec->host, $spec->port, [
-                // The upgrade is driven below, not here: handed
-                // "starttls", ImapEngine issues STARTTLS blind, without
-                // asking whether the server offers it and without the
-                // refusal c-client gives when it doesn't.
-                'encryption' => $spec->encryption() === 'ssl' ? 'ssl' : '',
-                'validate_cert' => !$spec->switches->novalidate,
-                'timeout' => Timeouts::seconds(IMAP_OPENTIMEOUT),
-            ]);
+        $connection = new ImapConnection(SocketTransport::dial(
+            $spec->host,
+            $spec->port,
+            $encrypted,
+            !$spec->switches->novalidate,
+            Timeouts::seconds(IMAP_OPENTIMEOUT),
+            Timeouts::socketSeconds(),
+        ));
 
-            if ($spec->encryption() !== 'ssl') {
-                $connection->upgradeToTls($spec->switches->tls, $spec->switches->notls);
-            }
+        if (!$encrypted) {
+            $connection->upgradeToTls($spec->switches->tls, $spec->switches->notls);
+        }
 
-            if ($credentials->anonymous) {
-                // c-client offers the client's own host name as the
-                // anonymous contact address (net_localhost).
-                $connection->loginAnonymous(gethostname() ?: 'localhost');
-            } else {
-                $credentials->assertPlaintextLoginAllowed($connection->capabilities());
-                LoginTrials::attempt(static function () use ($connection, $credentials): void {
-                    $connection->login($credentials->user, $credentials->password);
-                });
-            }
-        } catch (ImapConnectionFailedException $e) {
-            // c-client reports "Can't connect to host,port: reason", and
-            // naming the attempted port is the only way the default-port
-            // choice stays observable (and parity-testable) from outside.
-            $reason = $e->getPrevious()?->getMessage() ?? $e->getMessage();
-
-            throw new \RuntimeException("Can't connect to {$spec->host},{$spec->port}: {$reason}", 0, $e);
+        if ($credentials->anonymous) {
+            // c-client offers the client's own host name as the
+            // anonymous contact address (net_localhost).
+            $connection->loginAnonymous(gethostname() ?: 'localhost');
+        } else {
+            $credentials->assertPlaintextLoginAllowed($connection->capabilities());
+            LoginTrials::attempt(static function () use ($connection, $credentials): void {
+                $connection->login($credentials->user, $credentials->password);
+            });
         }
 
         // c-client clears its capability cache across authentication:
@@ -174,15 +152,15 @@ final class Protocol implements ConnectionBackend
         // cache has already absorbed by the time the command completes.
         $responses = $this->connection->sendAndCollect(
             $readOnly ? 'EXAMINE' : 'SELECT',
-            [Str::literal($folder)],
+            [Literal::unlessQuotable($folder)],
         );
 
         $flags = [];
 
         foreach ($responses as $response) {
-            if ((string) $response->type() === 'FLAGS') {
-                $advertised = $response->tokenAt(2);
-                foreach ($advertised instanceof Data ? $advertised->tokens() : [] as $flag) {
+            if ($response->keyword === 'FLAGS') {
+                $advertised = $response->values()[0] ?? null;
+                foreach (is_array($advertised) ? $advertised : [] as $flag) {
                     $flags[] = (string) $flag;
                 }
             }
@@ -233,11 +211,11 @@ final class Protocol implements ConnectionBackend
         }
 
         foreach ($this->connection->sendAndCollect($command, $tokens) as $response) {
-            if ((string) $response->type() !== 'SEARCH') {
+            if ($response->keyword !== 'SEARCH') {
                 continue;
             }
 
-            return array_map('intval', array_map('strval', $response->tokensAfter(2)));
+            return array_map('intval', $response->values());
         }
 
         return [];
@@ -255,15 +233,13 @@ final class Protocol implements ConnectionBackend
      */
     public function sort(string $program, string $charset, ?SearchProgram $search, UidMode $uidMode): ?array
     {
-        $tokens = $this->delegated(
+        $ids = $this->delegated(
             $uidMode === UidMode::Uid ? 'UID SORT' : 'SORT',
             'SORT',
             ["({$program})", self::astring($charset), ...self::searchTokens($search)],
         );
 
-        return $tokens === null
-            ? null
-            : array_map('intval', array_map('strval', $tokens));
+        return $ids === null ? null : array_map('intval', $ids);
     }
 
     /**
@@ -280,15 +256,11 @@ final class Protocol implements ConnectionBackend
      */
     public function thread(string $algorithm, string $charset, ?SearchProgram $search, UidMode $uidMode): ?array
     {
-        $tokens = $this->delegated(
+        return $this->delegated(
             $uidMode === UidMode::Uid ? 'UID THREAD' : 'THREAD',
             'THREAD',
             [$algorithm, self::astring($charset), ...self::searchTokens($search)],
         );
-
-        return $tokens === null
-            ? null
-            : array_map(self::value(...), $tokens);
     }
 
     /**
@@ -297,12 +269,12 @@ final class Protocol implements ConnectionBackend
      * cannot do this, which is imap_sort()/imap_thread()'s cue to do it
      * locally instead (imap4r1.c). Every other failure is a failure.
      *
-     * Null for that BAD; otherwise the untagged response's tokens, which the
+     * Null for that BAD; otherwise the untagged response's values, which the
      * caller reads as the ids or the tree it asked for.
      *
-     * @param list<string|array{0: string, 1: string}> $arguments
+     * @param list<string|Literal> $arguments
      *
-     * @return array<int, Token|Data>|null
+     * @return list<mixed>|null
      */
     private function delegated(string $command, string $responseType, array $arguments): ?array
     {
@@ -317,8 +289,8 @@ final class Protocol implements ConnectionBackend
         }
 
         foreach ($responses as $response) {
-            if ((string) $response->type() === $responseType) {
-                return $response->tokensAfter(2);
+            if ($response->keyword === $responseType) {
+                return $response->values();
             }
         }
 
@@ -433,13 +405,13 @@ final class Protocol implements ConnectionBackend
     {
         $this->connection->sendAndCollect(
             $uidMode === UidMode::Uid ? 'UID COPY' : 'COPY',
-            [$sequence, Str::literal($folder)],
+            [$sequence, Literal::unlessQuotable($folder)],
         );
     }
 
     public function noop(): void
     {
-        $this->connection->noop();
+        $this->connection->sendAndCollect('NOOP');
     }
 
     /**
@@ -454,7 +426,7 @@ final class Protocol implements ConnectionBackend
 
     public function expunge(): void
     {
-        $this->connection->expunge();
+        $this->connection->sendAndCollect('EXPUNGE');
     }
 
     public function disconnect(): void
@@ -464,27 +436,27 @@ final class Protocol implements ConnectionBackend
 
     public function createFolder(string $name): void
     {
-        $this->connection->create($name);
+        $this->connection->sendAndCollect('CREATE', [Literal::unlessQuotable($name)]);
     }
 
     public function deleteFolder(string $name): void
     {
-        $this->connection->delete($name);
+        $this->connection->sendAndCollect('DELETE', [Literal::unlessQuotable($name)]);
     }
 
     public function renameFolder(string $from, string $to): void
     {
-        $this->connection->rename($from, $to);
+        $this->connection->sendAndCollect('RENAME', [Literal::unlessQuotable($from), Literal::unlessQuotable($to)]);
     }
 
     public function subscribeFolder(string $name): void
     {
-        $this->connection->subscribe($name);
+        $this->connection->sendAndCollect('SUBSCRIBE', [Literal::unlessQuotable($name)]);
     }
 
     public function unsubscribeFolder(string $name): void
     {
-        $this->connection->unsubscribe($name);
+        $this->connection->sendAndCollect('UNSUBSCRIBE', [Literal::unlessQuotable($name)]);
     }
 
     /**
@@ -492,17 +464,17 @@ final class Protocol implements ConnectionBackend
      */
     public function appendMessage(string $folder, string $message, ?array $flags, ?string $internalDate): void
     {
-        $tokens = [Str::literal($folder)];
+        $tokens = [Literal::unlessQuotable($folder)];
 
         if ($flags) {
-            $tokens[] = Str::list($flags);
+            $tokens[] = '('.implode(' ', $flags).')';
         }
 
         if ($internalDate !== null) {
-            $tokens[] = Str::literal($internalDate);
+            $tokens[] = Literal::unlessQuotable($internalDate);
         }
 
-        $tokens[] = Str::literal($message);
+        $tokens[] = new Literal($message);
 
         $this->connection->sendAndCollect('APPEND', $tokens);
     }
@@ -617,12 +589,24 @@ final class Protocol implements ConnectionBackend
      */
     public function folderStatus(string $folder, array $items): array
     {
-        $response = $this->connection->status($folder, $items);
-        $data = $response->tokenAt(3);
+        $responses = $this->connection->sendAndCollect('STATUS', [
+            Literal::unlessQuotable($folder),
+            '('.implode(' ', $items).')',
+        ]);
 
         $status = [];
-        foreach ($data instanceof ListData ? self::pairs($data) : [] as $name => $value) {
-            $status[strtolower($name)] = (int) $value;
+        foreach ($responses as $response) {
+            if ($response->keyword !== 'STATUS') {
+                continue;
+            }
+
+            // "* STATUS <mailbox> (<item> <value>...)"
+            $data = $response->values()[1] ?? null;
+            foreach (is_array($data) ? self::pairs($data) : [] as $name => $value) {
+                $status[strtolower($name)] = (int) $value;
+            }
+
+            break;
         }
 
         return $status;
@@ -643,14 +627,14 @@ final class Protocol implements ConnectionBackend
 
         $acl = [];
         foreach ($responses as $response) {
-            if ((string) $response->type() !== 'ACL') {
+            if ($response->keyword !== 'ACL') {
                 continue;
             }
 
             // "* ACL <mailbox> <identifier> <rights> [<identifier> <rights>...]"
-            $tokens = $response->tokensAfter(3);
-            for ($i = 0; $i + 2 <= count($tokens); $i += 2) {
-                $acl[(string) self::value($tokens[$i])] = (string) self::value($tokens[$i + 1]);
+            $values = $response->values();
+            for ($i = 1; $i + 2 <= count($values); $i += 2) {
+                $acl[(string) $values[$i]] = (string) $values[$i + 1];
             }
         }
 
@@ -698,7 +682,7 @@ final class Protocol implements ConnectionBackend
         $this->ensureQuotaCapability();
 
         $this->connection->sendAndCollect('SETQUOTA', [
-            Str::literal($quotaRoot),
+            Literal::unlessQuotable($quotaRoot),
             "(STORAGE {$mailboxSize})",
         ]);
     }
@@ -760,14 +744,14 @@ final class Protocol implements ConnectionBackend
         $handed = [];
         $this->connection->sendAndEach(
             $uidMode === UidMode::Uid ? 'UID FETCH' : 'FETCH',
-            [$set, Str::list($items)],
-            function (UntaggedResponse $response) use ($uidMode, $asked, $each, $wanted, &$byId, &$handed): void {
-                if (strtoupper((string) ($response->tokenAt(2) ?? '')) !== 'FETCH') {
+            [$set, '('.implode(' ', $items).')'],
+            function (Response $response) use ($uidMode, $asked, $each, $wanted, &$byId, &$handed): void {
+                if ($response->keyword !== 'FETCH') {
                     return;
                 }
 
-                $data = $response->tokenAt(3);
-                if (!$data instanceof ListData) {
+                $data = $response->values()[0] ?? null;
+                if (!is_array($data)) {
                     return;
                 }
 
@@ -777,7 +761,7 @@ final class Protocol implements ConnectionBackend
                 // which leaves it naming no message this command is about.
                 $id = $uidMode === UidMode::Uid
                     ? (isset($pairs['UID']) ? (int) $pairs['UID'] : null)
-                    : (int) (string) $response->type();
+                    : $response->number;
 
                 if ($id === null || !$asked($id) || isset($handed[$id])) {
                     return;
@@ -837,26 +821,24 @@ final class Protocol implements ConnectionBackend
      */
     private function folderList(string $command, string $reference, string $pattern): array
     {
-        $responses = $this->connection->sendAndCollect($command, Str::literal([$reference, $pattern]));
+        $responses = $this->connection->sendAndCollect($command, [Literal::unlessQuotable($reference), Literal::unlessQuotable($pattern)]);
 
         $result = [];
         foreach ($responses as $response) {
-            if ((string) $response->type() !== $command) {
+            if ($response->keyword !== $command) {
                 continue;
             }
 
-            $attributes = $response->tokenAt(2);
-            $delimiter = $response->tokenAt(3);
-            $name = $response->tokenAt(4);
+            [$attributes, $delimiter, $name] = $response->values() + [null, null, null];
 
-            if (!$attributes instanceof ListData || $delimiter === null || !$name instanceof Token || $name instanceof Nil) {
+            if (!is_array($attributes) || is_array($delimiter) || $name === null || is_array($name)) {
                 continue;
             }
 
             $result[] = new ListedFolder(
-                (string) self::value($name),
-                $delimiter instanceof Nil ? null : (string) self::value($delimiter),
-                array_map('strval', $attributes->tokens()),
+                (string) $name,
+                $delimiter === null ? null : (string) $delimiter,
+                array_map('strval', $attributes),
             );
         }
 
@@ -870,24 +852,23 @@ final class Protocol implements ConnectionBackend
     {
         $this->ensureQuotaCapability();
 
-        $responses = $this->connection->sendAndCollect($command, [Str::literal($argument)]);
+        $responses = $this->connection->sendAndCollect($command, [Literal::unlessQuotable($argument)]);
 
         $resources = [];
         foreach ($responses as $response) {
-            if ((string) $response->type() !== 'QUOTA') {
+            if ($response->keyword !== 'QUOTA') {
                 continue;
             }
 
-            $list = $response->tokenAt(3);
-            if (!$list instanceof ListData) {
+            // "* QUOTA <root> (<name> <usage> <limit>...)"
+            $triple = $response->values()[1] ?? null;
+            if (!is_array($triple)) {
                 continue;
             }
 
-            // The parenthesized quota list is (name usage limit) triples.
-            $triple = array_map('strval', $list->tokens());
             for ($i = 0; $i + 3 <= count($triple); $i += 3) {
                 $resources[] = [
-                    'name' => $triple[$i],
+                    'name' => (string) $triple[$i],
                     'usage' => (int) $triple[$i + 1],
                     'limit' => (int) $triple[$i + 2],
                 ];
@@ -922,7 +903,7 @@ final class Protocol implements ConnectionBackend
      * "ALL". The keywords keep the caller's order rather than c-client's
      * fixed one; a SEARCH is an AND, and the order changes nothing it finds.
      *
-     * @return list<string|array{0: string, 1: string}>
+     * @return list<string|Literal>
      */
     private static function searchTokens(?SearchProgram $program): array
     {
@@ -944,15 +925,13 @@ final class Protocol implements ConnectionBackend
      * quoted string for the empty value or an atom special, and a literal
      * for anything a quoted string cannot carry — 8-bit bytes, NUL, CR, LF,
      * and the quote and backslash IMAP2 had no escape for. A control
-     * character goes out as a literal too, where c-client quotes it:
-     * ImapEngine refuses one anywhere in a command line.
-     *
-     * @return string|array{0: string, 1: string}
+     * character goes out as a literal too, where c-client quotes it: both
+     * spell the same string.
      */
-    private static function searchString(string $value): string|array
+    private static function searchString(string $value): string|Literal
     {
         if (preg_match('/[\x00-\x1F\x7F-\xFF"\\\\]/', $value) === 1) {
-            return ['{'.strlen($value).'}', $value];
+            return new Literal($value);
         }
 
         if ($value === '' || preg_match('/[ (){*%]/', $value) === 1) {
@@ -962,61 +941,37 @@ final class Protocol implements ConnectionBackend
         return $value;
     }
 
-    /**
-     * @return string|array{0: string, 1: string}
-     */
-    private static function astring(string $value): string|array
+    private static function astring(string $value): string|Literal
     {
         CommandArgument::assertOneCommand($value);
 
-        return preg_match('/^[^\x00-\x20\x7F(){%*"\\\\\]]+$/', $value) === 1 ? $value : Str::literal($value);
+        return preg_match('/^[^\x00-\x20\x7F(){%*"\\\\\]]+$/', $value) === 1 ? $value : Literal::unlessQuotable($value);
     }
 
     /**
-     * Walks a FETCH/STATUS data list as item-name/value pairs.
+     * Walks a FETCH/STATUS data list as item-name/value pairs. c-client
+     * capitalizes the name before it compares it (imap_parse_unsolicited()):
+     * it is the same item whatever case the server spells it in.
+     *
+     * @param list<mixed> $data
      *
      * @return array<string, mixed>
      */
-    private static function pairs(ListData $data): array
+    private static function pairs(array $data): array
     {
-        $tokens = $data->tokens();
-        $count = count($tokens);
-
         $pairs = [];
-        for ($i = 0; $i < $count;) {
-            // imap_parse_unsolicited() ucase()s the name before it compares
-            // it: an atom is an atom whatever case the server spells it in.
-            $name = strtoupper((string) $tokens[$i++]);
 
-            // Item names carry their section in brackets (BODY[TEXT]), which
-            // the tokenizer splits off into a group of its own.
-            $section = $tokens[$i] ?? null;
-            if ($section instanceof ResponseCodeData) {
-                $name .= '['.implode(' ', array_map('strval', $section->tokens())).']';
-                $i++;
+        for ($i = 0, $count = count($data); $i < $count; $i += 2) {
+            if (!is_scalar($data[$i])) {
+                throw new \RuntimeException('Data item in server response has no name');
             }
 
             // An item the server sent no value for reads as NIL. c-client
-            // raises nothing here either: imap_parse_unsolicited() hands each
-            // item's parser whatever text follows, empty included.
-            $pairs[$name] = self::value($tokens[$i++] ?? null);
+            // raises nothing here either: each item's parser is handed
+            // whatever text follows, empty included.
+            $pairs[strtoupper((string) $data[$i])] = $data[$i + 1] ?? null;
         }
 
         return $pairs;
-    }
-
-    /**
-     * Flattens a token tree the way ext-imap's callers expect to see it:
-     * NIL as null, numbers as ints, lists as arrays.
-     */
-    private static function value(Token|Data|null $token): mixed
-    {
-        return match (true) {
-            $token instanceof Data => array_map(self::value(...), $token->tokens()),
-            $token instanceof Nil => null,
-            $token instanceof Number => (int) $token->value,
-            $token instanceof Token => $token->value,
-            default => null,
-        };
     }
 }

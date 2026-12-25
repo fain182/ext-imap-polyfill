@@ -79,12 +79,9 @@ class WireArgumentTest extends TestCase
     }
 
     /**
-     * The commands ImapEngine has its own method for reach the wire through
-     * the same send(), and their arguments are the caller's too — a folder
-     * name from imap_createmailbox(). Nothing is refused there, because
-     * ImapEngine hands them over as literals, whose byte count says where
-     * they end. That is the dependency behaviour the guard leans on, so it
-     * is checked rather than assumed.
+     * A folder name from imap_createmailbox() is the caller's too, and is
+     * not refused: it goes out as a literal, whose byte count says where it
+     * ends.
      */
     public function test_a_folder_name_holding_a_line_break_travels_as_a_literal(): void
     {
@@ -99,11 +96,6 @@ class WireArgumentTest extends TestCase
         $this->stream->assertWritten("Archive\r\n2025");
     }
 
-    /**
-     * ImapEngine refuses a control character anywhere in a command line, so
-     * a quoted string cannot carry one. A literal can: its bytes are not
-     * part of the line.
-     */
     public function test_a_search_string_holding_a_control_character_travels_as_a_literal(): void
     {
         $protocol = $this->protocolServing([

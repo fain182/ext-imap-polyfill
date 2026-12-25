@@ -8,11 +8,6 @@ on:
   # on each job below declines.
   push:
   pull_request:
-  # composer.lock is not committed, so every run resolves the dependencies
-  # afresh: on a schedule, a release of one of them that breaks this package
-  # shows up here within days instead of at the next push.
-  schedule:
-    - cron: '17 5 */3 * *'
 
 jobs:
   test:
@@ -52,9 +47,7 @@ jobs:
   # PHP 8.1 because it is the floor we claim.
   lowest-deps:
     name: "Oldest allowed dependencies (PHP 8.1)"
-    # Not on the schedule: the oldest allowed versions do not move when a
-    # dependency publishes a release.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -117,9 +110,7 @@ jobs:
 
   parity:
     name: "Parity vs real ext-imap (PHP 8.3)"
-    # Not on the schedule: with the real extension loaded, none of this
-    # package's code runs, so a dependency's release cannot change the result.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

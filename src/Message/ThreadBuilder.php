@@ -53,7 +53,7 @@ final class ThreadBuilder
                 $refContainer = self::containerFor($refId, $byId, $all);
 
                 if ($refParent !== null) {
-                    self::link($refParent, $refContainer);
+                    self::link($refParent, $refContainer, eldest: true);
                 }
 
                 $refParent = $refContainer;
@@ -123,8 +123,13 @@ final class ThreadBuilder
     /**
      * Links $child under $parent unless the child already has a parent
      * (an earlier link wins) or doing so would introduce a cycle.
+     *
+     * @param bool $eldest where the child goes among its siblings: c-client
+     *     puts a link read from a reference chain first and a message under
+     *     its own parent last. The first child is the one a dummy takes its
+     *     subject and date from.
      */
-    private static function link(ThreadContainer $parent, ThreadContainer $child): void
+    private static function link(ThreadContainer $parent, ThreadContainer $child, bool $eldest = false): void
     {
         if ($child->parent !== null || $child === $parent) {
             return;
@@ -137,7 +142,12 @@ final class ThreadBuilder
         }
 
         $child->parent = $parent;
-        $parent->children[] = $child;
+
+        if ($eldest) {
+            array_unshift($parent->children, $child);
+        } else {
+            $parent->children[] = $child;
+        }
     }
 
     private static function unlink(ThreadContainer $child): void

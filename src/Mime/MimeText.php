@@ -124,8 +124,12 @@ final class MimeText
      * charset conversion, silently altering byte-for-byte equality. Skipping
      * any conversion engine when the source charset is already UTF-8/ASCII
      * avoids that class of platform-dependent surprise entirely.
+     *
+     * @param bool $foldCase the half of c-client's U8T_CANONICAL that decides
+     *     which subjects thread together: the words that were encoded lose
+     *     their case, "É" included, and the text around them does not
      */
-    public static function decode(string $text): string
+    public static function decode(string $text, bool $foldCase = false): string
     {
         $failed = false;
 
@@ -152,7 +156,7 @@ final class MimeText
                 // the last blank rather than from the "=", which is why it
                 // asks for one byte less.
                 .'(?:[ \t]*\r?\n[ \t]+(?==\?[\s\S]{7})|[ \t]*(?==\?[\s\S]{8}))?/',
-            static function (array $matches) use (&$failed, $text): string {
+            static function (array $matches) use (&$failed, $text, $foldCase): string {
                 if ($failed) {
                     return '';
                 }
@@ -203,7 +207,11 @@ final class MimeText
                 // is ported: it is what Outlook writes after "RE:", so it
                 // decides which subjects thread together, and trim() treats
                 // the two differently. The rest of the table is not ported.
-                return str_replace("\u{A0}", ' ', $utf8);
+                $utf8 = str_replace("\u{A0}", ' ', $utf8);
+
+                // mb_strtolower() would turn every byte that is not UTF-8 into
+                // the same "?", and make one subject of two.
+                return $foldCase && mb_check_encoding($utf8, 'UTF-8') ? mb_strtolower($utf8, 'UTF-8') : $utf8;
             },
             $text,
             -1,

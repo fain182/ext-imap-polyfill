@@ -181,6 +181,27 @@ final class ImapThreadTest extends GreenmailTestCase
         return $result;
     }
 
+    public function test_an_encoded_accented_capital_groups_with_its_small_letter(): void
+    {
+        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folder = $this->makeFolder($folderName)->getFolder($folderName);
+        $folder->appendMessage("Message-ID: <a@example.com>\r\nSubject: =?UTF-8?Q?PERCH=C3=89?=\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
+        $folder->appendMessage("Message-ID: <b@example.com>\r\nSubject: =?UTF-8?Q?perch=C3=A9?=\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
+        $folder->appendMessage("Message-ID: <c@example.com>\r\nSubject: perche\r\nDate: Tue, 07 Jul 2026 11:00:00 +0000\r\n\r\nC");
+
+        $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
+
+        $this->assertSame([
+            '0.num' => 0, '0.next' => 1,
+            '1.num' => 1, '1.next' => 0, '1.branch' => 2,
+            '2.num' => 2, '2.next' => 0, '2.branch' => 0,
+            '0.branch' => 3,
+            '3.num' => 3, '3.next' => 0, '3.branch' => 0,
+        ], imap_thread($connection));
+
+        imap_close($connection);
+    }
+
     /**
      * The base subject is taken from the decoded subject, so an encoded
      * "Re:" files the message under the one it answers.
@@ -315,6 +336,36 @@ final class ImapThreadTest extends GreenmailTestCase
             '1.num' => 1, '1.next' => 0, '1.branch' => 2,
             '2.num' => 2, '2.next' => 0, '2.branch' => 0,
             '0.branch' => 0,
+        ], imap_thread($connection));
+
+        imap_close($connection);
+    }
+
+    /**
+     * A node with no message goes by the subject of its first child, and an
+     * ancestor known only from a References chain is put before the children
+     * already there: "Second" speaks for the group here, and "First" stays
+     * out of it. c-client's own order, and Dovecot threads on the server.
+     */
+    #[Group('greenmail-only')]
+    public function test_the_last_absent_ancestor_names_the_subject_of_its_group(): void
+    {
+        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folder = $this->makeFolder($folderName)->getFolder($folderName);
+        $folder->appendMessage("Message-ID: <a@example.com>\r\nReferences: <gone@example.com> <gone1@example.com>\r\nSubject: First\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
+        $folder->appendMessage("Message-ID: <b@example.com>\r\nReferences: <gone@example.com> <gone2@example.com>\r\nSubject: Second\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
+        $folder->appendMessage("Message-ID: <c@example.com>\r\nSubject: Second\r\nDate: Tue, 07 Jul 2026 11:00:00 +0000\r\n\r\nC");
+        $folder->appendMessage("Message-ID: <d@example.com>\r\nSubject: First\r\nDate: Tue, 07 Jul 2026 12:00:00 +0000\r\n\r\nD");
+
+        $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
+
+        $this->assertSame([
+            '0.num' => 0, '0.next' => 1,
+            '1.num' => 1, '1.next' => 0, '1.branch' => 2,
+            '2.num' => 2, '2.next' => 0, '2.branch' => 3,
+            '3.num' => 3, '3.next' => 0, '3.branch' => 0,
+            '0.branch' => 4,
+            '4.num' => 4, '4.next' => 0, '4.branch' => 0,
         ], imap_thread($connection));
 
         imap_close($connection);
