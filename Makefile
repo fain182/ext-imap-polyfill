@@ -239,8 +239,6 @@ parity-build:
 phpt: install dovecot-up
 	@set -o pipefail; 	$(FIXTURE_ENV) IMAP_POLYFILL_DOVECOT_USER=phpt$$(date +%s%N) REPORT_EXIT_STATUS=1 TEST_PHP_EXECUTABLE="$$(command -v php)" 		php tests/phpt/run-tests.php -q 			-d auto_prepend_file=$(CURDIR)/tests/bootstrap.php 			tests/phpt/tests | tee tests/phpt/run.log; 	status=$$?; 	if grep -q 'XFAIL section but test passes' tests/phpt/run.log; then 		echo 'An --XFAIL-- test passed: the reason it carries is out of date.'; 		status=1; 	fi; 	rm -f tests/phpt/run.log; 	exit $$status
 
-## The second composer install is for CI, where the container's connections
-## to api.github.com are sometimes all refused right after it starts.
 parity: parity-build greenmail-up dovecot-up
 	$(CONTAINER_RUNTIME) run --rm \
 		--network $(NETWORK_NAME) \
@@ -258,7 +256,7 @@ parity: parity-build greenmail-up dovecot-up
 		-v $(CURDIR):/app:Z \
 		-v $(PARITY_VENDOR_VOLUME):/app/vendor \
 		$(PARITY_IMAGE) \
-		sh -c '{ composer install || { sleep 5 && composer install; }; } && php -m | grep -q imap && vendor/bin/phpunit --testsuite integration $${FILTER:+--filter "$$FILTER"}'
+		sh -c 'composer install && php -m | grep -q imap && vendor/bin/phpunit --testsuite integration $${FILTER:+--filter "$$FILTER"}'
 
 ## Differential fuzzing of the connectionless functions: the same mutated
 ## corpus through this package and through the genuine extension in the
