@@ -62,4 +62,113 @@ class ImapResponseDataTest extends TestCase
 
         $this->assertSame([str_repeat('a"', 500000)], Response::read(new FakeTransport(["* X \"{$string}\""]))->values());
     }
+
+    /**
+     * Any value comes back from any of the ways a server may write it. The
+     * seed is fixed, so a failure is the same one on the next run.
+     */
+    public function test_random_values_survive_the_wire(): void
+    {
+        mt_srand(1);
+
+        for ($case = 0; $case < 2000; $case++) {
+            [$wire, $values] = self::randomList(4);
+            $transport = new FakeTransport(["* X {$wire}", '* OK next']);
+
+            $this->assertSame([$values], Response::read($transport)->values(), "case {$case}: ".json_encode($wire, JSON_INVALID_UTF8_SUBSTITUTE));
+            $this->assertSame('next', Response::read($transport)->text(), "case {$case} left the wire out of step");
+        }
+    }
+
+    /**
+     * A damaged response is read as something else or refused as a server
+     * that broke its contract, which the imap_* functions turn into false.
+     */
+    public function test_a_damaged_response_is_read_or_refused(): void
+    {
+        mt_srand(1);
+        $read = $refused = 0;
+
+        for ($case = 0; $case < 2000; $case++) {
+            $line = self::damaged('* X '.self::randomList(3)[0]);
+
+            try {
+                Response::read(new FakeTransport([$line]))->values();
+                $read++;
+            } catch (\RuntimeException) {
+                $refused++;
+            } catch (\Throwable $e) {
+                $this->fail("case {$case}: ".json_encode($line, JSON_INVALID_UTF8_SUBSTITUTE).' raised '.$e);
+            }
+        }
+
+        $this->assertGreaterThan(0, $read);
+        $this->assertGreaterThan(0, $refused);
+    }
+
+    /** @return array{string, list<mixed>} the list as a server writes it, and as it is to be read */
+    private static function randomList(int $depth): array
+    {
+        $wire = $values = [];
+
+        for ($left = mt_rand(0, 4); $left > 0; $left--) {
+            [$wire[], $values[]] = $depth > 0 && mt_rand(0, 2) === 0 ? self::randomList($depth - 1) : self::randomValue();
+        }
+
+        return ['('.implode(' ', $wire).')', $values];
+    }
+
+    /** @return array{string, int|string|null} */
+    private static function randomValue(): array
+    {
+        $atoms = ['FLAGS', '\\Seen', '007', 'nil2', 'a"b', '[Gmail]/a]', 'BODY[]', 'BODY[1.2.MIME]<0>', 'BODY[HEADER.FIELDS (TO CC)]'];
+
+        switch (mt_rand(0, 4)) {
+            case 0:
+                return [['NIL', 'nil', 'Nil'][mt_rand(0, 2)], null];
+            case 1:
+                $number = mt_rand(0, 4294967295);
+
+                return [(string) $number, $number];
+            case 2:
+                $atom = $atoms[mt_rand(0, count($atoms) - 1)];
+
+                return [$atom, $atom];
+            default:
+                return self::randomString();
+        }
+    }
+
+    /** @return array{string, string} */
+    private static function randomString(): array
+    {
+        $string = '';
+        for ($left = mt_rand(0, 12); $left > 0; $left--) {
+            // Mostly the characters the syntax gives a meaning to.
+            $string .= mt_rand(0, 3) > 0 ? ' ()"\\{}[]a1NIL'[mt_rand(0, 13)] : chr(mt_rand(0, 255));
+        }
+
+        if (strpbrk($string, "\r\n\0") === false && mt_rand(0, 1) === 0) {
+            return ['"'.addcslashes($string, '"\\').'"', $string];
+        }
+
+        return [['', '~'][mt_rand(0, 1)].'{'.strlen($string)."}\r\n".$string, $string];
+    }
+
+    private static function damaged(string $line): string
+    {
+        for ($left = mt_rand(1, 3); $left > 0; $left--) {
+            $at = mt_rand(strlen('* X '), strlen($line));
+            [$before, $after] = [substr($line, 0, $at), substr($line, $at)];
+
+            $line = match (mt_rand(0, 3)) {
+                0 => $before."()\"\\{}[] \0\r\n1"[mt_rand(0, 12)].$after,
+                1 => $before.substr($after, 1),
+                2 => $before,
+                3 => $before.substr($after, 0, 5).$after,
+            };
+        }
+
+        return $line;
+    }
 }
