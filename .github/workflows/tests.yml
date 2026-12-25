@@ -123,6 +123,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      # Some hosted runners resolve api.github.com to a proxy on the host's
+      # loopback, which a rootless container cannot reach:
+      # https://github.com/actions/runner-images/issues/15583
+      - name: Use the runner's regular DNS resolver
+        run: |
+          getent ahostsv4 api.github.com
+          sudo ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+          getent ahostsv4 api.github.com
+
       - name: Run parity suite
         run: make parity
 
