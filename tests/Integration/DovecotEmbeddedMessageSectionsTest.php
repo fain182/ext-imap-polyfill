@@ -73,5 +73,7 @@ final class DovecotEmbeddedMessageSectionsTest extends DovecotTestCase
         );
         $this->assertSame('', imap_fetchbody($connection, 1, '1.0'));
         $this->assertSame('', imap_fetchbody($connection, 1, '3.0'));
+        $this->assertSame(imap_fetchbody($connection, 1, '0'), imap_fetchbody($connection, 1, '.0'));
+        $this->assertStringStartsWith('Subject: Carrier', imap_fetchbody($connection, 1, '.0'));
     }
 }

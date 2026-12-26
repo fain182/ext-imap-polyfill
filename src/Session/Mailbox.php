@@ -399,7 +399,12 @@ final class Mailbox
         // message's own header, and a section ending in ".0" is the header
         // of the message attached as the part in front of it. The test is
         // c-client's strstr(), so the first ".0" has to be the last thing
-        // in the section.
+        // in the section, and ".0" alone ties the section off empty, which
+        // is the message's own header again.
+        if ($section === '.0') {
+            $section = '0';
+        }
+
         $attachedIn = strlen($section) > 2 && strpos($section, '.0') === strlen($section) - 2
             ? substr($section, 0, -2)
             : null;
