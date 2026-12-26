@@ -238,6 +238,30 @@ final class PureFunctionsTest extends TestCase
         $this->assertSame($expected, imap_utf8($input));
     }
 
+    /**
+     * Chinese only: for these the extension's decomposed answer and this
+     * package's precomposed one are the same bytes.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function wordsInTheCharsetMailReallyUses(): array
+    {
+        return [
+            // 镕 is in GBK and not in GB 2312, which is what the label says.
+            'gb2312 holding a GBK character' => ['=?gb2312?B?1uzpRrv5?=', '朱镕基'],
+            // A mailer folding by byte count cuts a character in two: only
+            // that character is lost, not the word.
+            'gbk cut inside a character' => ['=?gbk?B?xOO6w8Q=?=', "你好\u{FFFD}"],
+            'big5 cut inside a character' => ['=?big5?B?p0Gmbqc=?=', "你好\u{FFFD}"],
+        ];
+    }
+
+    #[DataProvider('wordsInTheCharsetMailReallyUses')]
+    public function test_a_charset_is_read_as_the_set_mail_labels_with_it(string $input, string $expected): void
+    {
+        $this->assertSame($expected, imap_utf8($input));
+    }
+
     public function test_a_decoded_no_break_space_is_a_space_and_an_unencoded_one_stays(): void
     {
         $this->assertSame("x  a\u{A0}b", imap_utf8("=?utf-8?Q?x=C2=A0?= a\u{A0}b"));
