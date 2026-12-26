@@ -9,7 +9,7 @@ make test-integration  # starts the fixtures if they aren't running, runs the su
 make test              # both of the above
 make phpstan           # static analysis at level 6
 make lint              # parses every file under PHP 8.1, the floor: catches what PHPStan lets through
-make check             # lint, phpstan, arch, test, phpt and parity: what CI runs
+make check             # lint, phpstan, arch, test, cross-check, phpt and parity: what CI runs
 make fixtures-down     # stops both fixtures
 make install-lowest    # re-resolve to the oldest versions composer.json allows
 ```
@@ -18,7 +18,7 @@ Docker or Podman is required from `test-integration` onwards; `docker-compose.ym
 
 The fixtures stay up after a run, so the next one skips starting them; one is replaced only when its image, its options, its ports, `tests/fixtures/dovecot.conf` or the certificate changed, and `make fixtures-down` stops them. `FILTER` narrows any phpunit target, parity included: `make test-integration FILTER=ImapSavebodyTest`.
 
-`make check` runs its suites in parallel. Each logs in as a user of its own — `testuser` on the host, `parity` in the parity container, a fresh `phpt…` user on every run of the extension's suite, whose setup refuses to run over a leftover mailbox — so none sees another's folders; a new suite run alongside them needs a user of its own too.
+`make check` runs its suites in parallel. Each logs in as a user of its own — `testuser` on the host, `parity` in the parity container, `crosscheck` for the run against Dovecot, a fresh `phpt…` user on every run of the extension's suite, whose setup refuses to run over a leftover mailbox — so none sees another's folders; a new suite run alongside them needs a user of its own too.
 
 No `composer.lock` is committed, since it never reaches the projects that depend on this library. `make install` resolves the newest releases `composer.json` allows into a local, gitignored lock (`composer update` refreshes it), and `make install-lowest` rewrites that lock to the oldest ones, which the test targets then pick up.
 
@@ -74,7 +74,7 @@ catching.
 make cross-check
 ```
 
-Points the Greenmail-targeted suite at Dovecot instead. It is an audit to run before a release, not part of `make test`: a failure means a test, or the polyfill itself, has grown attached to one server's behaviour. That is how the POP3 uid bug surfaced — `imap_uid()` returned the server's UIDL string cast to an integer, which happens to be the message number on Greenmail and is nonsense anywhere else.
+Points the Greenmail-targeted suite at Dovecot instead: a failure means a test, or the polyfill itself, has grown attached to one server's behaviour. That is how the POP3 uid bug surfaced — `imap_uid()` returned the server's UIDL string cast to an integer, which happens to be the message number on Greenmail and is nonsense anywhere else.
 
 A test is expected to pass against either fixture. The ones that genuinely cannot carry `#[Group('greenmail-only')]` **and a docblock saying why** — the trailing newline of `BODY[TEXT]`, `\Recent` timing, Dovecot's read-only quota, its preexisting folders. Leaving a new test untagged is the default on purpose: one that quietly depends on a single server should break this audit.
 

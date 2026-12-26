@@ -197,21 +197,22 @@ test: test-unit test-integration
 ## Everything the CI workflow checks, in one run against one start of the
 ## fixtures. In parallel because nearly all of the time is spent waiting on the
 ## servers, and safe to be: each suite logs in as a user of its own (testuser,
-## parity, a fresh one for phpt), and parity keeps its vendor/ in a volume of
-## its own.
+## parity, crosscheck, a fresh one for phpt), and parity keeps its vendor/ in a
+## volume of its own.
 check:
-	$(MAKE) --jobs --output-sync=target lint phpstan arch test phpt parity
+	$(MAKE) --jobs --output-sync=target lint phpstan arch test cross-check phpt parity
 
 ## Runs the Greenmail-targeted suite against Dovecot instead, skipping the
 ## tests tagged greenmail-only (each carries the reason it cannot move).
 ## A failure here means a test has grown attached to one server's behaviour,
 ## or this polyfill leans on it — which is how the POP3 uid bug surfaced.
-## Not part of `make test`: it is an audit to run before a release.
 cross-check: install dovecot-up
 	$(FIXTURE_ENV) \
 	IMAP_POLYFILL_TEST_HOST=127.0.0.1 \
 	IMAP_POLYFILL_TEST_PORT=$(DOVECOT_PORT) \
 	IMAP_POLYFILL_TEST_POP3_PORT=$(DOVECOT_POP3_PORT) \
+	IMAP_POLYFILL_TEST_USER=crosscheck \
+	IMAP_POLYFILL_DOVECOT_USER=crosscheck \
 	vendor/bin/phpunit --testsuite integration --exclude-group greenmail-only $(PHPUNIT_FILTER)
 
 parity-build:
