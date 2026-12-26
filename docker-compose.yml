@@ -12,6 +12,7 @@ services:
         -Dgreenmail.setup.test.pop3
         -Dgreenmail.setup.test.imaps
         -Dgreenmail.setup.test.pop3s
+        -Dgreenmail.setup.starttlsenabled=false
         -Dgreenmail.hostname=0.0.0.0
         -Dgreenmail.users=testuser:testpass@localhost
 
