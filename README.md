@@ -115,6 +115,7 @@ behaves as it did — that is what the parity suite is for.
 | Function | Divergence |
 |---|---|
 | `imap_check`, `imap_mailboxmsginfo` | the `Mailbox` host reads back as you wrote it in the spec; the extension reports the name DNS resolved it to |
+| `imap_errors` after a POP3 connection was lost | holds a message from each later call on that connection; the extension logs nothing for it, so the loss shows only as empty results and as `imap_ping` returning `false` |
 | `imap_mail` | a line break in `$to`, `$subject`, `$cc`, `$bcc` or `$return_path` that does not fold the header becomes a space, and one at the end is dropped; the extension writes it out, letting the value add headers of its own |
 | `imap_open` with `/tls` | negotiates the best TLS version both ends support, so it connects where the extension's `/tls` fails outright — that one asks for TLS 1.0 and nothing else |
 | `imap_open` with `/secure`, `OP_SECURE`, `/authuser=` | always refused: they ask for an authentication that keeps the password off the wire, and this package only speaks `LOGIN`. The extension refuses too unless the server offers a SASL mechanism it can use |

@@ -46,7 +46,7 @@ class SocketTransportTest extends TestCase
             $this->transport->readLine();
             $this->fail('The line never ended.');
         } catch (\RuntimeException $e) {
-            $this->assertSame('Stream timed out, no response', $e->getMessage());
+            $this->assertSame('[CLOSED] IMAP connection broken (server response)', $e->getMessage());
         }
 
         fwrite($this->server, "\r\n* SEARCH 666\r\n");
