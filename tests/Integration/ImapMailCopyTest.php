@@ -2,6 +2,8 @@
 
 namespace ImapPolyfill\Tests\Integration;
 
+use PHPUnit\Framework\Attributes\Group;
+
 class ImapMailCopyTest extends GreenmailTestCase
 {
     public function test_copies_a_message_to_another_folder(): void
@@ -84,5 +86,29 @@ class ImapMailCopyTest extends GreenmailTestCase
         $this->expectException(\ValueError::class);
         $this->expectExceptionMessage('imap_mail_copy(): Argument #4 ($flags) must be a bitmask of CP_UID, and CP_MOVE');
         imap_mail_copy($connection, '1', $sourceName, 16);
+    }
+
+    /**
+     * A folder opened read-only takes the COPY and refuses the STORE that
+     * marks the source \Deleted: the copy is made, so the answer is true.
+     *
+     * Greenmail-only because Dovecot answers OK to a STORE it ignores.
+     */
+    #[Group('greenmail-only')]
+    public function test_cp_move_answers_true_when_only_marking_the_source_deleted_was_refused(): void
+    {
+        $sourceName = 'CopyMoveSrcBox'.uniqid();
+        $targetName = 'CopyMoveDstBox'.uniqid();
+        $seedClient = $this->makeFolder($sourceName);
+        $seedClient->createFolder($targetName);
+        $seedClient->getFolder($sourceName)->appendMessage("Subject: Moving\r\n\r\nBody");
+
+        $connection = imap_open(self::mailboxSpec($sourceName), self::user(), self::password(), OP_READONLY);
+        imap_errors();
+
+        $this->assertTrue(imap_mail_copy($connection, '1', $targetName, CP_MOVE));
+        $this->assertCount(1, imap_errors() ?: []);
+        $this->assertSame(1, imap_status($connection, self::mailboxSpec($targetName), SA_MESSAGES)->messages);
+        $this->assertSame(0, imap_fetch_overview($connection, '1')[0]->deleted);
     }
 }

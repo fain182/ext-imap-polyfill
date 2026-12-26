@@ -232,7 +232,7 @@ final class Pop3Backend implements ConnectionBackend
         // See subscribeFolder().
     }
 
-    public function appendMessage(string $folder, string $message, ?array $flags, ?string $internalDate): void
+    public function appendMessage(string $folder, string $message, ?string $flags, ?string $internalDate): void
     {
         throw new \RuntimeException('Append not valid for POP3');
     }
@@ -508,7 +508,7 @@ final class Pop3Backend implements ConnectionBackend
 
         // After the sequence, as mail_flag() does: a sequence that is refused
         // leaves the flags unread, and nothing said about them.
-        $flags = self::parseFlags(trim($flagsAtom, '()'));
+        $flags = self::parseFlags(trim($flagsAtom, '() '));
 
         foreach ($ids as $id) {
             $uid = $byUid ? $id : $this->messages->uidTable()->uidOf($id);

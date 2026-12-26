@@ -48,4 +48,19 @@ class ImapClearflagFullTest extends GreenmailTestCase
         $overview = imap_fetch_overview($connection, '1:1');
         $this->assertSame(0, $overview[0]->deleted);
     }
+
+    public function test_flags_may_come_already_in_parentheses(): void
+    {
+        $folderName = 'ParenthesizedFlags' . uniqid();
+        $seedClient = $this->makeFolder($folderName);
+        $seedClient->getFolder($folderName)->appendMessage("Subject: Hello\r\n\r\nBody", ['\\Seen', '\\Flagged']);
+
+        $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
+
+        $this->assertTrue(imap_clearflag_full($connection, '1', '(\\Seen \\Flagged)'));
+
+        $overview = imap_fetch_overview($connection, '1:1');
+        $this->assertSame(0, $overview[0]->seen);
+        $this->assertSame(0, $overview[0]->flagged);
+    }
 }

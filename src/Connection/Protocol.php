@@ -9,6 +9,7 @@ use ImapPolyfill\Connection\Imap\SocketTransport;
 use ImapPolyfill\Mailbox\MailboxSpec;
 use ImapPolyfill\Message\BodyPart;
 use ImapPolyfill\Message\Envelope;
+use ImapPolyfill\Message\MailDate;
 use ImapPolyfill\Message\MessageSummary;
 use ImapPolyfill\Message\SearchKey;
 use ImapPolyfill\Message\SearchProgram;
@@ -382,11 +383,21 @@ final class Protocol implements ConnectionBackend
     }
 
     /**
-     * @param string[] $args pre-formatted wire arguments (sequence set, item, flag list)
+     * @param string[] $args sequence set, item, flags
      */
     public function store(string $command, array $args): void
     {
-        $this->connection->sendAndCollect($command, $args);
+        [$sequence, $item, $flags] = $args;
+
+        $this->connection->sendAndCollect($command, [$sequence, $item, self::parenthesize($flags)]);
+    }
+
+    /** imap_send()'s FLAGS argument: parentheses only where the caller gave none. */
+    private static function parenthesize(string $flags): string
+    {
+        $flags = trim($flags);
+
+        return str_starts_with($flags, '(') ? $flags : '('.$flags.')';
     }
 
     /**
@@ -463,19 +474,20 @@ final class Protocol implements ConnectionBackend
         $this->connection->sendAndCollect('UNSUBSCRIBE', [Literal::unlessQuotable($name)]);
     }
 
-    /**
-     * @param string[]|null $flags
-     */
-    public function appendMessage(string $folder, string $message, ?array $flags, ?string $internalDate): void
+    public function appendMessage(string $folder, string $message, ?string $flags, ?string $internalDate): void
     {
         $tokens = [Literal::unlessQuotable($folder)];
 
-        if ($flags) {
-            $tokens[] = '('.implode(' ', $flags).')';
+        if ($flags !== null) {
+            $tokens[] = self::parenthesize($flags);
         }
 
+        // imap_append_single() reads the date and writes its own: a day of
+        // week in front, say, is dropped rather than sent for the server to
+        // refuse.
         if ($internalDate !== null) {
-            $tokens[] = Literal::unlessQuotable($internalDate);
+            $date = MailDate::parse($internalDate) ?? throw new \RuntimeException('Bad date in append');
+            $tokens[] = '"'.$date->toInternalDate().'"';
         }
 
         $tokens[] = new Literal($message);

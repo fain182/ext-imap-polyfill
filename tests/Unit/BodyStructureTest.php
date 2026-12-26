@@ -4,6 +4,7 @@ namespace ImapPolyfill\Tests\Unit;
 
 use ImapPolyfill\Message\BodyPart;
 use ImapPolyfill\Message\BodyStructure;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 class BodyStructureTest extends TestCase
@@ -82,6 +83,31 @@ class BodyStructureTest extends TestCase
         $this->assertCount(1, $result->parts);
         $this->assertSame(0, $result->parts[0]->type); // TYPETEXT
         $this->assertSame(20, $result->parts[0]->bytes);
+    }
+
+    /** @param array<mixed>|null $nestedBody */
+    #[TestWith([null])]
+    #[TestWith([[]])]
+    public function test_an_embedded_message_without_a_body_structure_has_one_default_part(?array $nestedBody): void
+    {
+        $envelope = array_fill(0, 10, null);
+        $parsed = ['message', 'rfc822', null, null, null, '7BIT', 100, $envelope, $nestedBody, 3, null, ['attachment', null], null];
+
+        $result = BodyStructure::build(BodyPart::fromBodyStructure($parsed));
+
+        $this->assertSame(3, $result->lines);
+        $this->assertSame('attachment', $result->disposition);
+        $this->assertEquals([(object) [
+            'type' => 0,
+            'encoding' => 0,
+            'ifsubtype' => 0,
+            'ifdescription' => 0,
+            'ifid' => 0,
+            'ifdisposition' => 0,
+            'ifdparameters' => 0,
+            'ifparameters' => 0,
+            'parameters' => new \stdClass(),
+        ]], $result->parts);
     }
 
     public function test_id_and_description_are_set_when_present(): void

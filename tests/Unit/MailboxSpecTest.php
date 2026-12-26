@@ -203,6 +203,7 @@ class MailboxSpecTest extends TestCase
 
         yield 'two services' => ['{host/imap/pop3}INBOX'];
         yield 'service switch after service argument' => ['{host/service=imap/pop3}INBOX'];
+        yield 'service given twice, the first empty' => ['{host/service=/service=imap/pop3}INBOX'];
         yield 'user given twice' => ['{host/user=alice/user=bob}INBOX'];
 
         // Parsed by c-client, then refused a moment later by mail_valid(),

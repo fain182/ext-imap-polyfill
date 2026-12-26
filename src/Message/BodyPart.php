@@ -25,8 +25,8 @@ final class BodyPart
      * @param list<array{0: string, 1: string}> $parameters
      * @param list<array{0: string, 1: string}> $dispositionParameters
      * @param list<self> $parts a multipart's parts, or the one body of an
-     *   embedded message — none where that message is empty, as an empty
-     *   part of a digest is
+     *   embedded message — none for an empty part of a digest, which has no
+     *   message in it
      */
     public function __construct(
         public readonly int $type,
@@ -70,6 +70,10 @@ final class BodyPart
      */
     public static function fromBodyStructure(array $parsed): self
     {
+        if ($parsed === []) {
+            return self::defaults();
+        }
+
         if (is_array($parsed[0])) {
             $parts = [];
             $i = 0;
@@ -103,11 +107,15 @@ final class BodyPart
             $lines = (int) ($parsed[$next] ?? 0);
             $next++;
         } elseif ($type === self::TYPE_MESSAGE && $subtype === 'RFC822') {
-            $next++; // skip envelope
-            if (is_array($parsed[$next] ?? null)) {
-                $parts = [self::fromBodyStructure($parsed[$next])];
-            }
+            $envelope = $parsed[$next] ?? null;
             $next++;
+            // The nested body is allocated once there is an envelope, before
+            // it is read, so one sent as NIL is there with its defaults.
+            $body = $parsed[$next] ?? (is_array($envelope) ? [] : null);
+            $next++;
+            if (is_array($body)) {
+                $parts = [self::fromBodyStructure($body)];
+            }
             $lines = (int) ($parsed[$next] ?? 0);
             $next++;
         }
@@ -129,6 +137,24 @@ final class BodyPart
             disposition: self::dispositionType($parsed[$next] ?? null),
             dispositionParameters: self::pairs($parsed[$next][1] ?? null),
             parts: $parts,
+        );
+    }
+
+    /** mail_initbody(): a body the server said nothing about. */
+    private static function defaults(): self
+    {
+        return new self(
+            type: TYPETEXT,
+            encoding: ENC7BIT,
+            subtype: null,
+            parameters: [],
+            id: null,
+            description: null,
+            bytes: 0,
+            lines: 0,
+            disposition: null,
+            dispositionParameters: [],
+            parts: [],
         );
     }
 
