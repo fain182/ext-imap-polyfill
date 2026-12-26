@@ -39,7 +39,7 @@ GREENMAIL_POP3S_PORT ?= $(word 4,$(FIXTURE_PORTS))
 ## One user per suite that can run at the same time as another: testuser for
 ## the suite on the host, parity for the one in the parity container.
 GREENMAIL_OPTS := -Dgreenmail.setup.test.imap -Dgreenmail.setup.test.pop3 -Dgreenmail.setup.test.imaps -Dgreenmail.setup.test.pop3s -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=testuser:testpass@localhost,parity:testpass@localhost
-DOVECOT_IMAGE := docker.io/dovecot/dovecot:latest
+DOVECOT_IMAGE := docker.io/dovecot/dovecot:2.4.5
 DOVECOT_NAME := $(INSTANCE)-dovecot
 DOVECOT_PORT ?= $(word 5,$(FIXTURE_PORTS))
 DOVECOT_POP3_PORT ?= $(word 6,$(FIXTURE_PORTS))

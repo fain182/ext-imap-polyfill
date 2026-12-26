@@ -18,7 +18,7 @@ services:
   # Second fixture, for the THREAD and ACL commands Greenmail has no support
   # for. Its unprivileged IMAP listener is on 31143, not 143.
   dovecot:
-    image: docker.io/dovecot/dovecot:latest
+    image: docker.io/dovecot/dovecot:2.4.5
     ports:
       - "13144:31143"
     environment:
