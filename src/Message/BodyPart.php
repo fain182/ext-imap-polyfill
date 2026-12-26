@@ -25,8 +25,8 @@ final class BodyPart
      * @param list<array{0: string, 1: string}> $parameters
      * @param list<array{0: string, 1: string}> $dispositionParameters
      * @param list<self> $parts a multipart's parts, or the one body of an
-     *   embedded message — none where that message is empty, as an empty
-     *   part of a digest is
+     *   embedded message — none for an empty part of a digest, which has no
+     *   message in it
      */
     public function __construct(
         public readonly int $type,
