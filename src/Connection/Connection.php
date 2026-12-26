@@ -110,6 +110,11 @@ final class Connection
         return $this->user;
     }
 
+    public function isAnonymous(): bool
+    {
+        return $this->anonymous;
+    }
+
     public function password(): string
     {
         return $this->password;

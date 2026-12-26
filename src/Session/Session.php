@@ -464,14 +464,7 @@ final class Session
             $spec->switches->anonymous || (bool) ($flags & OP_ANONYMOUS),
             $spec->switches->secure,
         );
-        // Compared against what this connection negotiated, not against what
-        // the spec asked for: reopening the same host would upgrade the same
-        // way, and reading /tls as a difference would redial every time.
-        $prefix = $spec->normalizedPrefixBase($credentials->secure, $this->connection->backend()->upgradedToTls());
-
-        // A different login is a different session, whatever the host:
-        // mail_usable_network_stream() will not recycle a stream across one.
-        // Nor does mail_open() recycle a POP3 stream at all, its driver
+        // mail_open() does not recycle a POP3 stream at all, its driver
         // lacking DR_RECYCLE: the session is closed, committing the DELEs an
         // expunge sent, and a new one numbers the messages afresh with no
         // flags set.
@@ -479,7 +472,7 @@ final class Session
         // Nor can c-client leave a selection behind on a server without
         // UNSELECT: going half-open there logs out and dials again
         // (imap4r1.c, imap_open).
-        if ($isPop3 || $prefix !== $this->connection->mailboxPrefix() || $credentials->user !== $this->connection->user()
+        if ($isPop3 || !$this->canRecycleFor($spec)
             || ($halfOpen && !$this->connection->backend()->hasCapability('UNSELECT'))) {
             $status = $this->redial($spec, $mailbox, $isPop3, $credentials, $readOnly, $halfOpen);
 
@@ -532,6 +525,25 @@ final class Session
         }
 
         return true;
+    }
+
+    /**
+     * mail_usable_network_stream(): whether the spec names the server and
+     * the login this connection already has. A port or a user the spec
+     * leaves out matches whatever the connection uses, and no TLS switch
+     * takes part: the spec is read as a name for the server, not as a
+     * request for how to reach it, so a shorter one never trades an
+     * encrypted connection for a new one on the default port.
+     */
+    private function canRecycleFor(MailboxSpec $spec): bool
+    {
+        $current = MailboxSpec::parse($this->connection->mailboxPrefix().'}');
+
+        return strcasecmp($current->host, $spec->host) === 0
+            && $current->service === $spec->service
+            && ($spec->switches->port === null || $spec->switches->port === $current->port)
+            && $spec->switches->anonymous === $this->connection->isAnonymous()
+            && ($spec->switches->user === null || $spec->switches->user === $this->connection->user());
     }
 
     /**
