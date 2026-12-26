@@ -580,8 +580,7 @@ final class Pop3Backend implements ConnectionBackend
      * both TOP and PIPELINING. pop3.c never pipelines; this changes how many
      * round trips the answer takes and nothing about the answer, as each
      * header is cached exactly as header() would have cached it. A message
-     * the server refused is left for header() to ask again, and to fail
-     * where it would have failed.
+     * the server refused is left for header() to ask again.
      *
      * Without TOP a header is read with RETR, as a whole message is, and a
      * pipelined batch of RETR would hold every message's text at once where
@@ -602,10 +601,26 @@ final class Pop3Backend implements ConnectionBackend
         }
     }
 
+    /**
+     * A message the server will not hand over is an empty one, here and in
+     * header(), and nothing is logged: pop3_send() never calls mm_log(),
+     * pop3_header() answers "" and mail_fetch_structure() builds an empty
+     * envelope from it, so the messages around it are still listed. The
+     * refusal is not kept: pop3_cache() leaves nothing cached, and the
+     * next read asks the server again. It goes on to mark the message
+     * deleted, which is not ported: an expunge would then destroy what the
+     * server only failed to send.
+     */
     private function rawMessage(int $uid): RawMessage
     {
         if ($this->lastRetr === null || $this->lastRetrUid !== $uid) {
-            $this->lastRetr = new RawMessage($this->refusable(fn (): string => $this->protocol->retr($uid)));
+            try {
+                $message = new RawMessage($this->protocol->retr($uid));
+            } catch (CommandFailedException) {
+                return new RawMessage('');
+            }
+
+            $this->lastRetr = $message;
             $this->lastRetrUid = $uid;
             $this->headerCache[$uid] ??= new RawMessage($this->lastRetr->getHeaderBlock());
             $this->retrSizes[$uid] = strlen($this->lastRetr->getRaw());
@@ -624,32 +639,16 @@ final class Pop3Backend implements ConnectionBackend
     {
         if (!isset($this->headerCache[$uid])) {
             if ($this->answersTop()) {
-                $this->headerCache[$uid] = new RawMessage($this->refusable(fn (): string => $this->protocol->top($uid, 0)));
+                try {
+                    $this->headerCache[$uid] = new RawMessage($this->protocol->top($uid, 0));
+                } catch (CommandFailedException) {
+                }
             } else {
                 $this->rawMessage($uid);
             }
         }
 
-        return $this->headerCache[$uid];
-    }
-
-    /**
-     * A message the server will not hand over is an empty one, and nothing
-     * is logged: pop3_send() never calls mm_log(), pop3_header() answers ""
-     * and mail_fetch_structure() builds an empty envelope from it, so the
-     * messages around it are still listed. pop3_cache() goes on to mark
-     * the message deleted, which is not ported: an expunge would then
-     * destroy what the server only failed to send.
-     *
-     * @param \Closure(): string $read
-     */
-    private function refusable(\Closure $read): string
-    {
-        try {
-            return $read();
-        } catch (CommandFailedException) {
-            return '';
-        }
+        return $this->headerCache[$uid] ?? new RawMessage('');
     }
 
     /** /loser trusts no TOP, and reads no CAPA to find one. */
@@ -682,7 +681,9 @@ final class Pop3Backend implements ConnectionBackend
             $this->rawMessage($uid);
         }
 
-        return $this->retrSizes[$uid];
+        // A RETR the server refused leaves what pop3_fetchfast() had before
+        // it: the header's own length.
+        return $this->retrSizes[$uid] ?? strlen($this->header($uid)->getHeaderBlock());
     }
 
     /**
@@ -735,6 +736,12 @@ final class Pop3Backend implements ConnectionBackend
     {
         if (!isset($this->structureCache[$uid])) {
             $message = $this->rawMessage($uid);
+
+            // Refused: parsed for this answer, and asked for again by the next.
+            if ($this->lastRetrUid !== $uid) {
+                return MimeBody::parse($message);
+            }
+
             $this->structureCache[$uid] = MimeBody::parse($message);
             $this->parsedLengths[$uid] = strlen($message->getRaw());
         }
@@ -750,6 +757,11 @@ final class Pop3Backend implements ConnectionBackend
     private function readParsedText(int $uid): RawMessage
     {
         $this->structure($uid);
+
+        if (!isset($this->parsedLengths[$uid])) {
+            return new RawMessage('');
+        }
+
         $message = $this->rawMessage($uid);
         $length = strlen($message->getRaw());
         if ($length !== $this->parsedLengths[$uid]) {

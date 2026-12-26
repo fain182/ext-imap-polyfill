@@ -131,7 +131,6 @@ class Pop3BackendWireTest extends TestCase
             '+OK', 'Subject: a', '', '.',
             '-ERR gone',
             '+OK', 'Subject: c', '', '.',
-            '-ERR no list',
             '-ERR gone',
         ]);
         $this->backend->selectOrExamineFolder('INBOX', false);
@@ -141,8 +140,44 @@ class Pop3BackendWireTest extends TestCase
             $this->backend->fetch(['RFC822.HEADER'], [1, 2, 3], null, UidMode::Msgno),
         );
         $this->assertSame([3], $this->backend->search(SearchProgram::parse('SUBJECT c'), UidMode::Msgno));
-        $this->assertSame([2 => '0'], $this->backend->fetch(['RFC822.SIZE'], [2], null, UidMode::Msgno));
-        $this->assertSame("STAT\r\nCAPA\r\nTOP 1 0\r\nTOP 2 0\r\nTOP 3 0\r\nLIST\r\nRETR 2\r\n", $this->serverSaw());
+        $this->assertSame("STAT\r\nCAPA\r\nTOP 1 0\r\nTOP 2 0\r\nTOP 3 0\r\nTOP 2 0\r\n", $this->serverSaw());
+    }
+
+    /**
+     * pop3_cache() keeps nothing of a RETR that failed: the size LIST gave
+     * stands, and the next read asks the server again.
+     */
+    public function test_a_refusal_is_not_kept(): void
+    {
+        $this->serverReplies([
+            '+OK 1 120',
+            '-ERR busy',
+            '+OK', 'TOP', '.',
+            '+OK', 'Subject: a', '', '.',
+            '+OK', '1 120', '.',
+            '+OK', 'Subject: a', '', 'Body', '.',
+        ]);
+        $this->backend->selectOrExamineFolder('INBOX', false);
+
+        $this->assertSame([1 => ''], $this->backend->fetch(['BODY.PEEK[TEXT]'], [1], null, UidMode::Msgno));
+        $this->assertSame([1 => '120'], $this->backend->fetch(['RFC822.SIZE'], [1], null, UidMode::Msgno));
+        $this->assertSame([1 => "Body\r\n"], $this->backend->fetch(['BODY.PEEK[TEXT]'], [1], null, UidMode::Msgno));
+        $this->assertSame("STAT\r\nRETR 1\r\nCAPA\r\nTOP 1 0\r\nLIST\r\nRETR 1\r\n", $this->serverSaw());
+    }
+
+    public function test_a_server_refusing_list_goes_without_sizes(): void
+    {
+        $this->serverReplies([
+            '+OK 1 120',
+            '+OK', 'TOP', '.',
+            '+OK', 'Subject: a', '', '.',
+            '-ERR no list',
+            '-ERR gone',
+        ]);
+        $this->backend->selectOrExamineFolder('INBOX', false);
+
+        $this->assertSame([1 => '14'], $this->backend->fetch(['RFC822.SIZE'], [1], null, UidMode::Msgno));
+        $this->assertSame("STAT\r\nCAPA\r\nTOP 1 0\r\nLIST\r\nRETR 1\r\n", $this->serverSaw());
     }
 
     public function test_a_header_comes_from_top_where_the_server_advertises_it(): void
