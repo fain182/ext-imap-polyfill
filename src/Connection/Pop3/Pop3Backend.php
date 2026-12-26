@@ -371,7 +371,8 @@ final class Pop3Backend implements ConnectionBackend
             $item === 'RFC822.SIZE' => (string) $this->size($uid),
             $item === 'RFC822.HEADER' => $this->header($uid)->getHeaderBlock(),
             $item === 'UID' => (string) $uid,
-            str_starts_with($item, 'BODY.PEEK[') || str_starts_with($item, 'BODY[') => $this->fetchSection($item, $uid),
+            str_starts_with($item, 'BODY.PEEK[') => $this->fetchSection($item, $uid),
+            str_starts_with($item, 'BODY[') => $this->fetchSectionAndSee($item, $uid),
             // Not a condition a caller can be in: every item the polyfill
             // asks for has an arm above. Answering '' for the rest would
             // make a new one look answered — which is how a raw
@@ -382,6 +383,31 @@ final class Pop3Backend implements ConnectionBackend
                 .'Reach it through the named operation on ConnectionBackend instead.'
             ),
         };
+    }
+
+    /**
+     * A read that did not ask to peek. Over POP3 the one place a message
+     * becomes seen is pop3_text(), when it hands out the text: markseen()
+     * finds no flag operation in the driver and changes nothing. So the
+     * flag follows the text being read, which the whole message and its
+     * body always are, and a part or its MIME header only when there is
+     * something of it to cut out: mail_fetch_body() and mail_fetch_mime()
+     * answer "" for an empty one, as for one that is not there, before
+     * they ask for the text. It lasts the session, POP3 having nowhere to
+     * keep it.
+     */
+    private function fetchSectionAndSee(string $item, int $uid): string
+    {
+        $text = $this->fetchSection($item, $uid);
+        $section = substr($item, strlen('BODY['), -1);
+
+        if ($section !== 'HEADER'
+            && ($section === '' || $section === 'TEXT' || $text !== '')
+            && !in_array('\\Seen', $this->flags[$uid] ?? [], true)) {
+            $this->flags[$uid][] = '\\Seen';
+        }
+
+        return $text;
     }
 
     /**
