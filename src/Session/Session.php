@@ -497,8 +497,16 @@ final class Session
             // Losing the socket is not losing the connection: c-client
             // dials the host again and logs back in rather than reporting
             // a dead stream, which is what makes a session survive a server
-            // that hangs up on it. Same host as before — the prefix matched.
-            $status = $this->redial($spec, $mailbox, $isPop3, $credentials, $readOnly, $halfOpen);
+            // that hangs up on it.
+            //
+            // Where c-client dials what the spec says, this dials what the
+            // connection was reached by: canRecycleFor() took the spec as a
+            // name for this server whatever port and switches it left out,
+            // and dialled as written, one that left them out would send the
+            // password of a session opened over TLS to the default port in
+            // the clear.
+            $own = MailboxSpec::parse($this->connection->mailboxPrefix().'}'.$spec->folder);
+            $status = $this->redial($own, $mailbox, $isPop3, $credentials, $readOnly, $halfOpen);
 
             if ($status === false) {
                 return false;
@@ -532,8 +540,7 @@ final class Session
      * the login this connection already has. A port or a user the spec
      * leaves out matches whatever the connection uses, and no TLS switch
      * takes part: the spec is read as a name for the server, not as a
-     * request for how to reach it, so a shorter one never trades an
-     * encrypted connection for a new one on the default port.
+     * request for how to reach it.
      */
     private function canRecycleFor(MailboxSpec $spec): bool
     {
