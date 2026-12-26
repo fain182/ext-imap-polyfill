@@ -410,6 +410,96 @@ final class Pop3MailboxTest extends GreenmailTestCase
     }
 
     /**
+     * Seeds the POP3 INBOX and opens it, on a session that has read none of
+     * the messages: c-client remembers the day of one it has.
+     *
+     * @return array{\IMAP\Connection, array<int, string>} the connection, and each seeded message's name by its number
+     */
+    private function openWithBrokenDates(): array
+    {
+        $dates = [
+            'in 2015' => 'Tue, 3 Feb 2015 10:00:00 +0000',
+            'a zone that is none' => 'Tue, 12 Oct 2010 16:21:05 H0500',
+            'the year 3609' => 'Mon, 30 Jun 3609 15:33:50 +0600',
+            'hour 25 in 2018' => 'Fri, 12 Oct 2018 25:00:00 +0000',
+            'in 2020' => 'Mon, 3 Feb 2020 10:00:00 +0000',
+            'in 2005' => 'Thu, 3 Feb 2005 10:00:00 +0000',
+        ];
+        $tag = uniqid();
+        $folder = self::seedClient()->getFolder('INBOX');
+
+        foreach (array_values($dates) as $index => $date) {
+            $folder->appendMessage("Message-ID: <{$index}.{$tag}@example.com>\r\nDate: {$date}\r\nSubject: {$tag} {$index}\r\n\r\nBody\r\n");
+        }
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        $count = imap_num_msg($connection);
+
+        return [$connection, array_combine(range($count - count($dates) + 1, $count), array_keys($dates))];
+    }
+
+    /**
+     * @param list<int> $msgnos
+     * @param array<int, string> $names
+     *
+     * @return list<string> the seeded messages' names, the rest of the shared INBOX left out
+     */
+    private static function namesInOrder(array $msgnos, array $names): array
+    {
+        $order = [];
+        foreach ($msgnos as $msgno) {
+            if (isset($names[$msgno])) {
+                $order[] = $names[$msgno];
+            }
+        }
+
+        return $order;
+    }
+
+    /**
+     * The date refused for its time is left out: the extension sorts it
+     * first, or by its day once the session has fetched the envelope, and
+     * this package always by its day.
+     */
+    public function test_a_local_sort_reads_dates_the_way_c_client_does(): void
+    {
+        [$connection, $names] = $this->openWithBrokenDates();
+
+        $order = self::namesInOrder(imap_sort($connection, SORTDATE, false), $names);
+
+        $this->assertSame(
+            ['the year 3609', 'in 2005', 'a zone that is none', 'in 2015', 'in 2020'],
+            array_values(array_diff($order, ['hour 25 in 2018'])),
+        );
+
+        imap_close($connection);
+    }
+
+    /**
+     * Threading fetches the envelope first, which leaves the message the
+     * day of a date whose time is refused, and falls back on that.
+     */
+    public function test_local_threading_reads_dates_the_way_c_client_does(): void
+    {
+        [$connection, $names] = $this->openWithBrokenDates();
+
+        $tree = imap_thread($connection);
+        $roots = [];
+        $node = 0;
+        do {
+            $roots[] = $tree[$node.'.num'];
+            $node = $tree[$node.'.branch'];
+        } while ($node !== 0);
+
+        $this->assertSame(
+            ['the year 3609', 'in 2005', 'a zone that is none', 'in 2015', 'hour 25 in 2018', 'in 2020'],
+            self::namesInOrder($roots, $names),
+        );
+
+        imap_close($connection);
+    }
+
+    /**
      * POP3 sorts locally, and the local sort searches first, criteria or
      * not: the charset is checked either way, and a sort that cannot search
      * comes back empty.

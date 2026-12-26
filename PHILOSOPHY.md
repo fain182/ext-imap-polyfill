@@ -91,9 +91,11 @@ does something else.
 ## When to diverge on purpose
 
 Only where the extension's behaviour depends on the environment (what DNS
-answers, which TLS versions OpenSSL allows) or is unsafe. Never because
-another behaviour looks better. A divergence you had to invent is usually the
-wrong fix; see the error-handling contract in `CLAUDE.md`.
+answers, which TLS versions OpenSSL allows), is unsafe, or is a defect that
+would take more code to match only to answer worse (see above). Never merely
+because another behaviour looks better: a quirk that costs nothing to match
+is matched. A divergence you had to invent is usually the wrong fix; see the
+error-handling contract in `CLAUDE.md`.
 
 Every deliberate divergence gets a row in the README table, unless it is too
 technical for any caller to depend on.
