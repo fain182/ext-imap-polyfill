@@ -2,7 +2,9 @@
 
 namespace ImapPolyfill\Tests\Unit;
 
+use ImapPolyfill\Connection\CommandFailedException;
 use ImapPolyfill\Connection\Pop3\Pop3Protocol;
+use ImapPolyfill\Tests\Support\StartTlsServer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -140,5 +142,19 @@ class Pop3ProtocolTest extends TestCase
 
         $this->expectExceptionMessage('POP3 connection broken in command');
         $protocol->retr(2);
+    }
+
+    public function test_cleartext_behind_the_stls_answer_is_not_read_after_the_handshake(): void
+    {
+        $server = new StartTlsServer(
+            "+OK ready\r\n+OK\r\nSTLS\r\n.\r\n+OK Begin TLS\r\n+OK injected user\r\n+OK injected pass\r\n",
+            "-ERR from the server\r\n",
+            "CAPA\r\nSTLS\r\n",
+        );
+        $protocol = Pop3Protocol::dial('127.0.0.1', $server->port, 'starttls', false, false, 5.0);
+
+        $this->expectException(CommandFailedException::class);
+        $this->expectExceptionMessage('from the server');
+        $protocol->login('alice', 's3cret');
     }
 }

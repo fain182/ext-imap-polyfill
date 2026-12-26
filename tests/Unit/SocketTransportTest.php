@@ -4,6 +4,7 @@ namespace ImapPolyfill\Tests\Unit;
 
 use ImapPolyfill\Connection\ConnectionClosedException;
 use ImapPolyfill\Connection\Imap\SocketTransport;
+use ImapPolyfill\Tests\Support\StartTlsServer;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -53,5 +54,15 @@ class SocketTransportTest extends TestCase
         $this->assertFalse($this->transport->isOpen());
         $this->expectException(ConnectionClosedException::class);
         $this->transport->readLine();
+    }
+
+    public function test_cleartext_behind_the_starttls_answer_is_not_read_after_the_handshake(): void
+    {
+        $server = new StartTlsServer("TAG1 OK Begin TLS\r\nTAG2 OK injected\r\n", "TAG2 NO from the server\r\n");
+        $transport = SocketTransport::dial('127.0.0.1', $server->port, false, false, 5, 5);
+
+        $this->assertSame('TAG1 OK Begin TLS', $transport->readLine());
+        $this->assertTrue($transport->encrypt());
+        $this->assertSame('TAG2 NO from the server', $transport->readLine());
     }
 }

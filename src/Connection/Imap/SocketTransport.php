@@ -118,9 +118,22 @@ final class SocketTransport implements Transport
         }
     }
 
+    /**
+     * What was read off the socket and not yet handed out is dropped first.
+     * Bytes that arrived in the clear behind the answer to STARTTLS would
+     * otherwise be served after the handshake as if the encrypted server
+     * had sent them; c-client never sees them, because OpenSSL reads the
+     * descriptor itself (ssl_unix.c, BIO_new_socket) and the cleartext
+     * buffer is left behind.
+     */
     public function encrypt(): bool
     {
         $stream = $this->stream();
+        $buffered = stream_get_meta_data($stream)['unread_bytes'];
+
+        if ($buffered > 0) {
+            fread($stream, $buffered);
+        }
 
         return Diagnostics::discard(
             static fn () => stream_socket_enable_crypto($stream, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)
