@@ -3,8 +3,9 @@
 namespace ImapPolyfill\Message;
 
 /**
- * A calendar date as c-client's mail_parse_date() (mail.c) reads one: the
- * parser behind imap_search()'s BEFORE, ON and SINCE.
+ * A date as c-client's mail_parse_date() (mail.c) reads one into a
+ * MESSAGECACHE: the parser behind imap_search()'s BEFORE, ON and SINCE, and
+ * behind the date a POP3 message is filed under.
  *
  * It is a scanner over a handful of layouts, not a validator. "dd-Mon-yy",
  * "dd Mon yyyy", "mm/dd/yy", ISO "yyyy-mm-dd" and the compact "yyyymmdd",
@@ -13,6 +14,12 @@ namespace ImapPolyfill\Message;
  * checked, so 31-Feb is a date, and two-digit years follow RFC 2822:
  * 00-48 are 20xx, 49-998 are 19xx and later. The compact form can yield a
  * month or a day of 0, which c-client keeps.
+ *
+ * The zone is the one written, as an offset or as one of the names in
+ * ZONES. Anything else — no zone, no time, a name that is not in the table
+ * — is the zone this process is in now, whatever the date. c-client asks
+ * the C library for that and this asks PHP, so the two agree where
+ * date.timezone is the system's zone.
  */
 final class MailDate
 {
@@ -26,10 +33,34 @@ final class MailDate
 
     private const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+    /**
+     * Hours from UTC, negative to the west: the military letters, and the
+     * names c-client is built with by default.
+     */
+    private const ZONES = [
+        'UT' => 0, 'UTC' => 0, 'GMT' => 0, 'Z' => 0,
+        'MET' => 1, 'A' => 1, 'EET' => 2, 'B' => 2, 'C' => 3, 'D' => 4, 'E' => 5, 'F' => 6,
+        'G' => 7, 'H' => 8, 'JST' => 9, 'I' => 9, 'K' => 10, 'L' => 11, 'M' => 12,
+        'N' => -1, 'O' => -2, 'ADT' => -3, 'P' => -3, 'AST' => -4, 'EDT' => -4, 'Q' => -4,
+        'EST' => -5, 'CDT' => -5, 'R' => -5, 'CST' => -6, 'MDT' => -6, 'S' => -6,
+        'MST' => -7, 'PDT' => -7, 'T' => -7, 'PST' => -8, 'YDT' => -8, 'U' => -8,
+        'YST' => -9, 'V' => -9, 'HST' => -10, 'W' => -10, 'X' => -11, 'Y' => -12,
+    ];
+
+    /**
+     * @param int $zoneHours   0 to 15, the four bits MESSAGECACHE keeps
+     * @param int $zoneMinutes 0 to 59
+     */
     public function __construct(
         public readonly int $year,
         public readonly int $month,
         public readonly int $day,
+        public readonly int $hours = 0,
+        public readonly int $minutes = 0,
+        public readonly int $seconds = 0,
+        public readonly bool $isWestOfUtc = false,
+        public readonly int $zoneHours = 0,
+        public readonly int $zoneMinutes = 0,
     ) {
     }
 
@@ -178,31 +209,137 @@ final class MailDate
 
         $date = new self($y, $m, $d);
 
-        // A time, when there is one, has to read as one; whatever zone
-        // follows it is accepted, an unknown one being taken as local.
-        if ($s[$i] !== "\0") {
+        if ($s[$i] === "\0") {
+            return [self::inLocalZone($date, 0, 0, 0), true];
+        }
+
+        $i++;
+        $hours = self::strtoul($s, $i);
+
+        if ($s[$i] !== ':') {
+            return [$date, false];
+        }
+
+        $i++;
+        $minutes = self::strtoul($s, $i);
+        $seconds = 0;
+
+        if ($s[$i] === ':') {
             $i++;
-            $hours = self::strtoul($s, $i);
+            $seconds = self::strtoul($s, $i);
+        }
 
-            if ($s[$i] !== ':') {
-                return [$date, false];
-            }
+        if ($hours > 23 || $minutes > 59 || $seconds > 60) {
+            return [$date, false];
+        }
 
-            $i++;
-            $minutes = self::strtoul($s, $i);
-            $seconds = 0;
+        $zone = 0;
 
-            if ($s[$i] === ':') {
-                $i++;
-                $seconds = self::strtoul($s, $i);
-            }
+        switch ($s[$i]) {
+            case ' ':
+                while ($s[$i + 1] === ' ') {
+                    $i++;
+                }
 
-            if ($hours > 23 || $minutes > 59 || $seconds > 60) {
-                return [$date, false];
+                if (!ctype_alpha($s[$i + 1])) {
+                    // An offset, and nothing after it is read: that is how
+                    // "+0100 (CET)" and a zone given only as a comment both
+                    // come through.
+                    $i++;
+                    $west = $s[$i] === '-';
+
+                    if ($west || $s[$i] === '+') {
+                        $i++;
+                    }
+
+                    $digits = substr($s, $i, 4);
+                    $offset = strspn($digits, '0123456789') === 4 && $digits[2] < '6';
+
+                    return [new self(
+                        $y,
+                        $m,
+                        $d,
+                        $hours,
+                        $minutes,
+                        $seconds,
+                        $west,
+                        $offset ? ((int) substr($digits, 0, 2)) & 15 : 0,
+                        $offset ? (int) substr($digits, 2) : 0,
+                    ), true];
+                }
+                // no break: a name after a space is a name after a hyphen
+            case '-':
+                $zone = ord($s[++$i]);
+
+                if ($zone === 0) {
+                    $zone = ord('Z');
+                } elseif ($s[++$i] !== "\0") {
+                    $zone = self::zoneCode($zone, ord($s[$i++]), $s[$i] === "\0" ? 65 : ord($s[$i++]));
+
+                    if ($s[$i] !== "\0") {
+                        $zone = 0;
+                    }
+                }
+        }
+
+        foreach (self::ZONES as $name => $offset) {
+            $code = strlen($name) === 1
+                ? ord($name)
+                : self::zoneCode(ord($name[0]), ord($name[1]), ord($name[2] ?? 'A'));
+
+            if ($code === $zone) {
+                return [new self($y, $m, $d, $hours, $minutes, $seconds, $offset < 0, abs($offset)), true];
             }
         }
 
-        return [$date, true];
+        return [self::inLocalZone($date, $hours, $minutes, $seconds), true];
+    }
+
+    /**
+     * A zone name of two or three letters folded into one number, by
+     * arithmetic on whatever bytes are there: c-client compares that
+     * number, so a name that is no zone can still fold into one.
+     */
+    private static function zoneCode(int $first, int $second, int $third): int
+    {
+        return ($first - 65) * 1024 + ($second - 65) * 32 + ($third - 65);
+    }
+
+    private static function inLocalZone(self $date, int $hours, int $minutes, int $seconds): self
+    {
+        $offset = intdiv((int) date('Z'), 60);
+
+        return new self(
+            $date->year,
+            $date->month,
+            $date->day,
+            $hours,
+            $minutes,
+            $seconds,
+            $offset < 0,
+            intdiv(abs($offset), 60),
+            abs($offset) % 60,
+        );
+    }
+
+    /**
+     * mail_date(): the date as an INTERNALDATE. A day or a month of 0 is
+     * printed as the first.
+     */
+    public function toInternalDate(): string
+    {
+        return sprintf(
+            '%2d-%s-%d %02d:%02d:%02d %s%02d%02d',
+            $this->day === 0 ? 1 : $this->day,
+            self::MONTHS[$this->month === 0 ? 0 : $this->month - 1],
+            $this->year,
+            $this->hours,
+            $this->minutes,
+            $this->seconds,
+            $this->isWestOfUtc ? '-' : '+',
+            $this->zoneHours,
+            $this->zoneMinutes,
+        );
     }
 
     /**

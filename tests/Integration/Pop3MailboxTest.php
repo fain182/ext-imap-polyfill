@@ -1066,6 +1066,40 @@ final class Pop3MailboxTest extends GreenmailTestCase
     }
 
     /**
+     * The header is read by mail_parse_date(), which is not a date parser
+     * of the general kind: it stops at the offset, takes no notice of the
+     * day of the week, and keeps the day of a date whose time it refuses.
+     */
+    public function test_the_date_header_is_read_the_way_c_client_reads_it(): void
+    {
+        $dated = [
+            'Tue, 3 Feb 2015 10:20:30 +0100 (W. Europe Standard Time)' => [' 3-Feb-2015 10:20:30 +0100', 1422955230],
+            'Wed, 3 Feb 2015 10:20:30 +0100' => [' 3-Feb-2015 10:20:30 +0100', 1422955230],
+            '3 Feb 2015 10:20:30 EST' => [' 3-Feb-2015 10:20:30 -0500', 1422976830],
+            '5 Feb 2025 25:00:00 +0000' => [' 5-Feb-2025 00:00:00 +0000', 1738713600],
+            'yesterday' => [' 1-Jan-1970 00:00:00 +0000', 0],
+            '' => [' 1-Jan-1970 00:00:00 +0000', 0],
+        ];
+        $folder = self::seedClient()->getFolder('INBOX');
+
+        foreach (array_keys($dated) as $date) {
+            $folder->appendMessage("Subject: Pop3 Date Forms\r\nDate: {$date}\r\n\r\nBody\r\n");
+        }
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        $number = imap_num_msg($connection) - count($dated);
+
+        foreach ($dated as $date => [$mailDate, $udate]) {
+            $info = imap_headerinfo($connection, ++$number);
+
+            $this->assertSame($mailDate, $info->MailDate, $date);
+            $this->assertSame($udate, $info->udate, $date);
+        }
+
+        imap_close($connection);
+    }
+
+    /**
      * POP3 has no flags to store, so the session keeps them: a message
      * read is seen until the connection closes, unless the read peeked.
      */

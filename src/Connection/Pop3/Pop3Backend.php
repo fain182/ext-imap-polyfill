@@ -390,19 +390,25 @@ final class Pop3Backend implements ConnectionBackend
     /**
      * The date a POP3 message is filed under is the one it was written on:
      * mail_fetch_structure() hands the Date: header to mail_parse_date()
-     * for a message whose elt has no day yet, and mail_date() prints it in
-     * the zone the header gave.
+     * for a message whose elt has no day yet, and mail_date() prints what
+     * that left. A date it stopped reading at a malformed time keeps its
+     * day, at midnight; one it left without a day is January 1st of
+     * whatever year it got to, 1970 where it got to none.
      */
     private function internalDate(int $uid): string
     {
         $written = $this->header($uid)->getHeaders()['date'] ?? null;
-        $date = $written === null ? false : date_create_immutable($written);
+        $date = $written === null ? null : MailDate::writtenBy($written);
 
-        if ($date === false || (int) $date->format('Y') < MailDate::BASE_YEAR) {
+        if ($date === null) {
             return self::NO_INTERNAL_DATE;
         }
 
-        return sprintf('%2d', (int) $date->format('j')).$date->format('-M-Y H:i:s O');
+        if ($date->day === 0) {
+            $date = new MailDate($date->year, 1, 1, $date->hours, $date->minutes, $date->seconds, $date->isWestOfUtc, $date->zoneHours, $date->zoneMinutes);
+        }
+
+        return $date->toInternalDate();
     }
 
     /**
