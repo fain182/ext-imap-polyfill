@@ -120,6 +120,7 @@ behaves as it did — that is what the parity suite is for.
 | `imap_open` with `/tls` | negotiates the best TLS version both ends support, so it connects where the extension's `/tls` fails outright — that one asks for TLS 1.0 and nothing else |
 | `imap_open` with `/secure`, `OP_SECURE`, `/authuser=` | always refused: they ask for an authentication that keeps the password off the wire, and this package only speaks `LOGIN`. The extension refuses too unless the server offers a SASL mechanism it can use |
 | `imap_reopen` after the server dropped the connection | dials again on the port and with the TLS switches the connection was opened with; the extension takes them from the spec passed to `imap_reopen`, so one naming only the host goes to the default port, unencrypted unless the server offers STARTTLS |
+| `imap_search` over POP3 | an accent counts: `cafe` does not find `café`; the extension searches decomposed text, so there it does |
 | `imap_timeout` | `IMAP_READTIMEOUT` and `IMAP_WRITETIMEOUT` are one value: setting either sets both, since a PHP socket has a single timeout for both directions |
 | `imap_utf8` | returns precomposed UTF-8 (`café`, U+00E9) where the extension returns the decomposed form (`cafe` + U+0301); the two do not compare equal |
 

@@ -10,7 +10,6 @@ use ImapPolyfill\Connection\MessageCache;
 use ImapPolyfill\Connection\UidTable;
 use ImapPolyfill\Connection\UidMode;
 use ImapPolyfill\Message\BodyPart;
-use ImapPolyfill\Message\Envelope;
 use ImapPolyfill\Message\MailDate;
 use ImapPolyfill\Message\MessageSequence;
 use ImapPolyfill\Message\MessageSummary;
@@ -19,6 +18,7 @@ use ImapPolyfill\Message\SortCriterion;
 use ImapPolyfill\Message\SortKeys;
 use ImapPolyfill\Connection\MessageNotFoundException;
 use ImapPolyfill\Mailbox\MalformedSpec;
+use ImapPolyfill\Support\ErrorStack;
 
 /**
  * ConnectionBackend implementation speaking raw POP3. Mirrors the real
@@ -35,6 +35,15 @@ final class Pop3Backend implements ConnectionBackend
 
     /** What a message with no Date: header c-client can read is dated: POP3 has no INTERNALDATE. */
     private const NO_INTERNAL_DATE = ' 1-Jan-1970 00:00:00 +0000';
+
+    /** The flags mail_parse_flags() knows, by their lowercase name. */
+    private const SYSTEM_FLAGS = [
+        '\\seen' => '\\Seen',
+        '\\deleted' => '\\Deleted',
+        '\\flagged' => '\\Flagged',
+        '\\answered' => '\\Answered',
+        '\\draft' => '\\Draft',
+    ];
 
     /**
      * The session's messages, filled from STAT once and then edited only by
@@ -55,7 +64,7 @@ final class Pop3Backend implements ConnectionBackend
     /** pop3.c's uid_last: the session's highest server number, which an expunge does not lower. */
     private int $uidLast = 0;
 
-    /** @var array<int, string[]> uid => IMAP flag names set on it, session-scoped */
+    /** @var array<int, string[]> uid => the SYSTEM_FLAGS set on it, session-scoped */
     private array $flags = [];
 
     /**
@@ -170,13 +179,19 @@ final class Pop3Backend implements ConnectionBackend
     /**
      * DELE goes out here and not when \Deleted is set, as pop3_expunge()
      * sends it: until then a deleted message is still there to read, and a
-     * session closed without expunging deletes nothing at all.
+     * session closed without expunging deletes nothing at all. A message the
+     * server refuses to delete stays, still marked, and nothing is logged.
      */
     public function expunge(): void
     {
         foreach (array_reverse($this->messages->uidTable()->byMsgno(), true) as $msgno => $uid) {
             if (in_array('\\Deleted', $this->flags[$uid] ?? [], true)) {
-                $this->protocol->dele($uid);
+                try {
+                    $this->protocol->dele($uid);
+                } catch (CommandFailedException) {
+                    continue;
+                }
+
                 $this->messages->expunged($msgno);
 
                 if ($uid === $this->lastRetrUid) {
@@ -231,13 +246,13 @@ final class Pop3Backend implements ConnectionBackend
 
     public function eachSummary(array $ids, UidMode $uidMode, \Closure $each): void
     {
-        foreach ($this->fetch(['UID', 'FLAGS', 'INTERNALDATE', 'RFC822.SIZE', 'RFC822.HEADER'], $ids, null, $uidMode) as $id => $message) {
+        foreach ($this->fetch(['UID', 'FLAGS', 'INTERNALDATE', 'RFC822.SIZE'], $ids, null, $uidMode) as $id => $message) {
             $each($id, new MessageSummary(
                 (int) $message['UID'],
                 $message['FLAGS'],
                 $message['INTERNALDATE'],
                 (int) $message['RFC822.SIZE'],
-                Envelope::fromHeader($message['RFC822.HEADER'], $this->host),
+                $this->header((int) $message['UID'])->getEnvelope($this->host),
             ));
         }
     }
@@ -280,7 +295,7 @@ final class Pop3Backend implements ConnectionBackend
 
         $ids = [];
         foreach ($this->messages->uidTable()->byMsgno() as $msgno => $uid) {
-            if (Pop3SearchEvaluator::matches($program, fn (): RawMessage => $this->header($uid), fn (bool $headers): array => $this->readBodyTexts($uid, $headers), $this->flags[$uid] ?? [], $charset)) {
+            if (Pop3SearchEvaluator::matches($program, fn (): RawMessage => $this->header($uid), fn (bool $headers): array => $this->readBodyTexts($uid, $headers), $this->flags[$uid] ?? [], $charset, $this->host)) {
                 $ids[] = $uidMode === self::UID_MODE ? $uid : $msgno;
             }
         }
@@ -483,7 +498,6 @@ final class Pop3Backend implements ConnectionBackend
     public function store(string $command, array $args): void
     {
         [$sequence, $action, $flagsAtom] = $args;
-        $flagNames = array_filter(explode(' ', trim($flagsAtom, '() ')));
         $adding = str_starts_with($action, '+');
         $byUid = str_starts_with($command, 'UID');
 
@@ -492,18 +506,51 @@ final class Pop3Backend implements ConnectionBackend
             ? $set->uids($this->messages->uidTable())
             : $set->messageNumbers((int) $this->messages->count());
 
+        // After the sequence, as mail_flag() does: a sequence that is refused
+        // leaves the flags unread, and nothing said about them.
+        $flags = self::parseFlags(trim($flagsAtom, '() '));
+
         foreach ($ids as $id) {
             $uid = $byUid ? $id : $this->messages->uidTable()->uidOf($id);
             $current = $this->flags[$uid] ?? [];
 
-            foreach ($flagNames as $flag) {
-                $current = $adding
-                    ? array_unique([...$current, $flag])
-                    : array_values(array_diff($current, [$flag]));
+            $this->flags[$uid] = $adding
+                ? array_values(array_unique([...$current, ...$flags]))
+                : array_values(array_diff($current, $flags));
+        }
+    }
+
+    /**
+     * mail_parse_flags() on a stream with no keywords, and no way to create
+     * one: a name it does not know is logged and left out, and the others
+     * still count.
+     *
+     * @return list<string>
+     */
+    private static function parseFlags(string $names): array
+    {
+        if ($names === '') {
+            return [];
+        }
+
+        $flags = [];
+        foreach (explode(' ', $names) as $name) {
+            $flag = self::SYSTEM_FLAGS[strtolower($name)] ?? null;
+
+            if ($flag !== null) {
+                $flags[] = $flag;
+
+                continue;
             }
 
-            $this->flags[$uid] = $current;
+            ErrorStack::push(match (true) {
+                $name === '' => 'Empty flag invalid',
+                $name[0] === '\\' => sprintf('Unsupported system flag: %.80s', $name),
+                default => sprintf('Unknown flag: %.80s', $name),
+            });
         }
+
+        return $flags;
     }
 
     /**

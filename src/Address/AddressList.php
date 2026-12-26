@@ -398,8 +398,16 @@ final class AddressList
      */
     public function writeFirst(): ?string
     {
-        $first = $this->first();
+        return $this->writeEach()[0] ?? null;
+    }
 
-        return $first === null ? null : (new self([$first]))->write();
+    /**
+     * Every entry written on its own, with no separators between them.
+     *
+     * @return list<string>
+     */
+    public function writeEach(): array
+    {
+        return array_map(static fn (Address $address): string => (new self([$address]))->write(), array_values($this->addresses));
     }
 }
