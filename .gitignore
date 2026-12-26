@@ -2,7 +2,8 @@
 /composer.lock
 .phpunit.result.cache
 /.phpunit.cache
-/.claude/
+/.claude/*
+!/.claude/skills/
 /.phpactor.json
 /.env
 
