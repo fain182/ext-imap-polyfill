@@ -1034,6 +1034,37 @@ final class Pop3MailboxTest extends GreenmailTestCase
         imap_close($connection);
     }
 
+    /**
+     * POP3 has no arrival date, so a message is dated by its own header,
+     * in the zone the header gave.
+     */
+    public function test_a_message_is_dated_by_its_date_header(): void
+    {
+        $count = $this->seedPop3("Subject: Pop3 Dated\r\nDate: Tue, 03 Feb 2015 10:20:30 +0100\r\n\r\nBody\r\n");
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $info = imap_headerinfo($connection, $count);
+
+        $this->assertSame(' 3-Feb-2015 10:20:30 +0100', $info->MailDate);
+        $this->assertSame(1422955230, $info->udate);
+        $this->assertSame(1422955230, imap_fetch_overview($connection, (string) $count)[0]->udate);
+
+        imap_close($connection);
+    }
+
+    public function test_a_message_without_a_date_header_is_dated_at_the_epoch(): void
+    {
+        $count = $this->seedPop3("Subject: Pop3 Undated\r\n\r\nBody\r\n");
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $info = imap_headerinfo($connection, $count);
+
+        $this->assertSame(' 1-Jan-1970 00:00:00 +0000', $info->MailDate);
+        $this->assertSame(0, $info->udate);
+
+        imap_close($connection);
+    }
+
     private function seedPop3(string $message): int
     {
         self::seedClient()->getFolder('INBOX')->appendMessage($message);
