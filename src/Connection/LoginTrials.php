@@ -24,12 +24,14 @@ final class LoginTrials
     /**
      * Sends the login until the server accepts it or the trials run out,
      * the loop of imap_login() (imap4r1.c) and pop3_auth()'s USER/PASS
-     * branch (pop3.c). Only a refusal is tried again; anything else, a
-     * socket that is gone included, ends the loop where it happens.
+     * branch (pop3.c). Only a refusal is tried again; anything else ends
+     * the loop where it happens. A server that hangs up on a refusal, as
+     * one counting failures does, has given its answer already: the next
+     * trial finding the socket gone is that refusal, not a network fault.
      *
      * @param \Closure(): void $login
      *
-     * @throws LoginRefused when every trial was refused
+     * @throws LoginRefused when every trial was refused, or the server hung up on one
      */
     public static function attempt(#[\SensitiveParameter] \Closure $login): void
     {
@@ -42,6 +44,8 @@ final class LoginTrials
                 return;
             } catch (CommandFailedException $e) {
                 $refusals[] = $e->getMessage();
+            } catch (ConnectionClosedException $e) {
+                throw $refusals === [] ? $e : new LoginRefused($refusals, false);
             }
 
             if (count($refusals) >= self::$limit) {
