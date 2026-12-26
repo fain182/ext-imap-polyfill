@@ -109,12 +109,12 @@ final class BodyPart
         } elseif ($type === self::TYPE_MESSAGE && $subtype === 'RFC822') {
             $envelope = $parsed[$next] ?? null;
             $next++;
-            $body = $parsed[$next] ?? null;
-            $next++;
             // The nested body is allocated once there is an envelope, before
             // it is read, so one sent as NIL is there with its defaults.
-            if (is_array($body) || is_array($envelope)) {
-                $parts = [self::fromBodyStructure(is_array($body) ? $body : [])];
+            $body = $parsed[$next] ?? (is_array($envelope) ? [] : null);
+            $next++;
+            if (is_array($body)) {
+                $parts = [self::fromBodyStructure($body)];
             }
             $lines = (int) ($parsed[$next] ?? 0);
             $next++;
