@@ -30,7 +30,12 @@ $(error Two of FIXTURE_BASE_PORTS end in the same two digits, so a PORT_OFFSET c
 endif
 FIXTURE_PORTS := $(shell for port in $(FIXTURE_BASE_PORTS); do echo $$((port + $(PORT_OFFSET))); done)
 
-GREENMAIL_IMAGE := docker.io/greenmail/standalone:2.1.12
+## The fixture images' versions are set in docker-compose.yml only, because
+## Dependabot updates that file and cannot read this one: a version repeated
+## here would let its pull request go green against the old image.
+compose_image = $(or $(shell sed -n 's|^ *image: *\(docker.io/$(1):[^ ]*\)$$|\1|p' docker-compose.yml),$(error No $(1) image in docker-compose.yml))
+
+GREENMAIL_IMAGE := $(call compose_image,greenmail/standalone)
 GREENMAIL_NAME := $(INSTANCE)-greenmail
 GREENMAIL_PORT ?= $(word 1,$(FIXTURE_PORTS))
 GREENMAIL_POP3_PORT ?= $(word 2,$(FIXTURE_PORTS))
@@ -39,7 +44,7 @@ GREENMAIL_POP3S_PORT ?= $(word 4,$(FIXTURE_PORTS))
 ## One user per suite that can run at the same time as another: testuser for
 ## the suite on the host, parity for the one in the parity container.
 GREENMAIL_OPTS := -Dgreenmail.setup.test.imap -Dgreenmail.setup.test.pop3 -Dgreenmail.setup.test.imaps -Dgreenmail.setup.test.pop3s -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=testuser:testpass@localhost,parity:testpass@localhost
-DOVECOT_IMAGE := docker.io/dovecot/dovecot:2.4.5
+DOVECOT_IMAGE := $(call compose_image,dovecot/dovecot)
 DOVECOT_NAME := $(INSTANCE)-dovecot
 DOVECOT_PORT ?= $(word 5,$(FIXTURE_PORTS))
 DOVECOT_POP3_PORT ?= $(word 6,$(FIXTURE_PORTS))
