@@ -45,7 +45,7 @@ final class Protocol implements ConnectionBackend
     }
 
     /** Connects and logs in. */
-    public static function dial(MailboxSpec $spec, Credentials $credentials): self
+    public static function dial(MailboxSpec $spec, #[\SensitiveParameter] Credentials $credentials): self
     {
         $encrypted = $spec->encryption() === 'ssl';
 

@@ -188,7 +188,7 @@ final class Session
         }
     }
 
-    public static function connectImap(MailboxSpec $spec, Credentials $credentials): ConnectionBackend|false
+    public static function connectImap(MailboxSpec $spec, #[\SensitiveParameter] Credentials $credentials): ConnectionBackend|false
     {
         try {
             return Backends::imap($spec, $credentials);
@@ -199,7 +199,7 @@ final class Session
         }
     }
 
-    public static function connectPop3(MailboxSpec $spec, string $mailbox, Credentials $credentials): ConnectionBackend|false
+    public static function connectPop3(MailboxSpec $spec, string $mailbox, #[\SensitiveParameter] Credentials $credentials): ConnectionBackend|false
     {
         // pop3.c refuses before it dials: the protocol has no anonymous
         // access to offer, so there is nothing to try.
@@ -553,7 +553,7 @@ final class Session
      * mail_open() does to a stream it is reopening elsewhere, and to one
      * whose socket is gone.
      */
-    private function redial(MailboxSpec $spec, string $mailbox, bool $isPop3, Credentials $credentials, bool $readOnly, bool $halfOpen): FolderState|false
+    private function redial(MailboxSpec $spec, string $mailbox, bool $isPop3, #[\SensitiveParameter] Credentials $credentials, bool $readOnly, bool $halfOpen): FolderState|false
     {
         $this->connection->disconnect();
 

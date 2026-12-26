@@ -15,12 +15,12 @@ use ImapPolyfill\Support\Timeouts;
  */
 final class Backends
 {
-    public static function imap(MailboxSpec $spec, Credentials $credentials): ConnectionBackend
+    public static function imap(MailboxSpec $spec, #[\SensitiveParameter] Credentials $credentials): ConnectionBackend
     {
         return Protocol::dial($spec, $credentials);
     }
 
-    public static function pop3(MailboxSpec $spec, string $mailbox, Credentials $credentials): ConnectionBackend
+    public static function pop3(MailboxSpec $spec, string $mailbox, #[\SensitiveParameter] Credentials $credentials): ConnectionBackend
     {
         $protocol = Pop3Protocol::dial(
             $spec->host,
