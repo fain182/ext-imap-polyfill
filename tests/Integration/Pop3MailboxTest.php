@@ -122,7 +122,7 @@ final class Pop3MailboxTest extends GreenmailTestCase
     {
         $client = self::seedClient();
         $folder = $client->getFolder('INBOX');
-        $marker = 'Uniq'.random_int(10000, 99999);
+        $marker = 'Uniq'.uniqid();
         $folder->appendMessage("Subject: {$marker}\r\n\r\nBody");
 
         $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
@@ -140,7 +140,7 @@ final class Pop3MailboxTest extends GreenmailTestCase
 
     public function test_search_matches_header_terms_against_the_decoded_header(): void
     {
-        $marker = 'Pop3Mime'.random_int(10000, 99999);
+        $marker = 'Pop3Mime'.uniqid();
         self::seedClient()->getFolder('INBOX')->appendMessage(
             "From: =?UTF-8?Q?Jos=C3=A9_{$marker}?= <jose@example.com>\r\n"
             ."Subject: =?UTF-8?B?".base64_encode("Caf\u{e9} {$marker}")."?=\r\n"
@@ -161,7 +161,7 @@ final class Pop3MailboxTest extends GreenmailTestCase
 
     public function test_search_body_reads_the_decoded_text_parts(): void
     {
-        $marker = 'Pop3Body'.random_int(10000, 99999);
+        $marker = 'Pop3Body'.uniqid();
         self::seedClient()->getFolder('INBOX')->appendMessage(
             "MIME-Version: 1.0\r\n"
             ."Subject: {$marker}\r\n"
@@ -215,7 +215,7 @@ final class Pop3MailboxTest extends GreenmailTestCase
 
     public function test_search_dates_compare_the_date_header_as_written(): void
     {
-        $marker = 'Pop3Date'.random_int(10000, 99999);
+        $marker = 'Pop3Date'.uniqid();
         $folder = self::seedClient()->getFolder('INBOX');
         $folder->appendMessage("Date: Mon, 1 Jan 2024 23:30:00 -0500\r\nSubject: {$marker}Zone\r\n\r\nBody\r\n");
         $folder->appendMessage("Date: 5 Feb 2025 25:00:00 +0000\r\nSubject: {$marker}BadTime\r\n\r\nBody\r\n");
@@ -281,7 +281,7 @@ final class Pop3MailboxTest extends GreenmailTestCase
      */
     public function test_search_reads_the_terms_in_the_charset_given(): void
     {
-        $marker = 'Pop3Latin'.random_int(10000, 99999);
+        $marker = 'Pop3Latin'.uniqid();
         self::seedClient()->getFolder('INBOX')->appendMessage(
             "Subject: {$marker}\r\n"
             ."Content-Type: text/plain; charset=UTF-8\r\n"
@@ -1000,7 +1000,7 @@ final class Pop3MailboxTest extends GreenmailTestCase
      */
     public function test_search_body_skips_a_base64_part_that_does_not_decode(): void
     {
-        $marker = 'Pop3Bad64'.random_int(10000, 99999);
+        $marker = 'Pop3Bad64'.uniqid();
         $count = $this->seedPop3(
             "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n"
             ."--B\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n=Broken{$marker}\r\n"

@@ -14,7 +14,7 @@ final class DovecotAclTest extends DovecotTestCase
 
     public function test_getacl_reports_the_owners_rights(): void
     {
-        $folderName = 'DcAcl'.random_int(10000, 99999);
+        $folderName = 'DcAcl'.uniqid();
         $this->makeFolder($folderName);
         $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
 
@@ -31,7 +31,7 @@ final class DovecotAclTest extends DovecotTestCase
 
     public function test_setacl_grants_rights_that_getacl_then_reports(): void
     {
-        $folderName = 'DcAclSet'.random_int(10000, 99999);
+        $folderName = 'DcAclSet'.uniqid();
         $this->makeFolder($folderName);
         $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
 
@@ -45,7 +45,7 @@ final class DovecotAclTest extends DovecotTestCase
 
     public function test_setacl_can_widen_and_narrow_an_identifiers_rights(): void
     {
-        $folderName = 'DcAclEdit'.random_int(10000, 99999);
+        $folderName = 'DcAclEdit'.uniqid();
         $this->makeFolder($folderName);
         $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
 
@@ -64,7 +64,7 @@ final class DovecotAclTest extends DovecotTestCase
 
         $this->assertSame(
             [false, ['c-client imap_getacl failed']],
-            $this->capturingWarnings(static fn () => imap_getacl($connection, 'NoSuchFolder'.random_int(10000, 99999))),
+            $this->capturingWarnings(static fn () => imap_getacl($connection, 'NoSuchFolder'.uniqid())),
         );
 
         imap_close($connection);
@@ -74,7 +74,7 @@ final class DovecotAclTest extends DovecotTestCase
     {
         $connection = imap_open(self::mailboxSpec(), self::user(), self::password());
 
-        $this->assertFalse(imap_setacl($connection, 'NoSuchFolder'.random_int(10000, 99999), 'someoneelse', 'lr'));
+        $this->assertFalse(imap_setacl($connection, 'NoSuchFolder'.uniqid(), 'someoneelse', 'lr'));
 
         imap_close($connection);
     }

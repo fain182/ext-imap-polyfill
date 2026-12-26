@@ -11,7 +11,7 @@ final class ImapThreadTest extends GreenmailTestCase
 
     public function test_reference_chain_nests_replies_and_keeps_unrelated_message_as_sibling(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $client = $this->makeFolder($folderName);
         $folder = $client->getFolder($folderName);
         $folder->appendMessage("Message-ID: <root@example.com>\r\nSubject: Original\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nRoot");
@@ -35,7 +35,7 @@ final class ImapThreadTest extends GreenmailTestCase
 
     public function test_matching_base_subject_groups_replies_without_explicit_references(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $client = $this->makeFolder($folderName);
         $folder = $client->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nSubject: Shared Topic\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
@@ -63,7 +63,7 @@ final class ImapThreadTest extends GreenmailTestCase
     #[Group('greenmail-only')]
     public function test_a_fwd_trailer_survives_when_the_subject_had_whitespace_to_collapse(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $client = $this->makeFolder($folderName);
         $folder = $client->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nSubject: Hello world\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
@@ -91,7 +91,7 @@ final class ImapThreadTest extends GreenmailTestCase
     #[Group('greenmail-only')]
     public function test_references_are_parsed_as_rfc822_message_ids(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $folder = $this->makeFolder($folderName)->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nSubject: One\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
         $folder->appendMessage("Message-ID: <b@example.com>\r\nReferences: < a @ example.com >\r\nSubject: Two\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
@@ -113,7 +113,7 @@ final class ImapThreadTest extends GreenmailTestCase
     #[Group('greenmail-only')]
     public function test_in_reply_to_is_not_read_over_imap(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $folder = $this->makeFolder($folderName)->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nSubject: One\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
         $folder->appendMessage("Message-ID: <b@example.com>\r\nIn-Reply-To: <a@example.com>\r\nSubject: Two\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
@@ -132,7 +132,7 @@ final class ImapThreadTest extends GreenmailTestCase
      */
     public function test_pop3_falls_back_to_the_first_in_reply_to_id(): void
     {
-        $tag = (string) random_int(10000, 99999);
+        $tag = uniqid();
         $folder = self::seedClient()->getFolder('INBOX');
         $folder->appendMessage("Message-ID: <a{$tag}@example.com>\r\nSubject: One {$tag}\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
         $folder->appendMessage("Message-ID: <b{$tag}@example.com>\r\nSubject: Two {$tag}\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
@@ -183,7 +183,7 @@ final class ImapThreadTest extends GreenmailTestCase
 
     public function test_an_encoded_accented_capital_groups_with_its_small_letter(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $folder = $this->makeFolder($folderName)->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nSubject: =?UTF-8?Q?PERCH=C3=89?=\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
         $folder->appendMessage("Message-ID: <b@example.com>\r\nSubject: =?UTF-8?Q?perch=C3=A9?=\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
@@ -208,7 +208,7 @@ final class ImapThreadTest extends GreenmailTestCase
      */
     public function test_an_encoded_reply_prefix_groups_by_subject(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $folder = $this->makeFolder($folderName)->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nSubject: Shared Topic\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
         $folder->appendMessage("Message-ID: <b@example.com>\r\nSubject: =?utf-8?q?Re=3A_Shared_Topic?=\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
@@ -222,7 +222,7 @@ final class ImapThreadTest extends GreenmailTestCase
 
     public function test_duplicate_message_ids_each_keep_their_own_node(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $client = $this->makeFolder($folderName);
         $folder = $client->getFolder($folderName);
         $folder->appendMessage("Message-ID: <dup@example.com>\r\nSubject: Alpha\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nFirst claimant");
@@ -246,7 +246,7 @@ final class ImapThreadTest extends GreenmailTestCase
 
     public function test_a_messages_own_references_override_links_from_other_chains(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $client = $this->makeFolder($folderName);
         $folder = $client->getFolder($folderName);
         $folder->appendMessage("Message-ID: <t1@example.com>\r\nSubject: One\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nOne");
@@ -274,7 +274,7 @@ final class ImapThreadTest extends GreenmailTestCase
      */
     public function test_messages_that_reference_each_other_do_not_loop(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $folder = $this->makeFolder($folderName)->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nReferences: <b@example.com>\r\nSubject: One\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
         $folder->appendMessage("Message-ID: <b@example.com>\r\nReferences: <a@example.com>\r\nSubject: Two\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
@@ -298,7 +298,7 @@ final class ImapThreadTest extends GreenmailTestCase
      */
     public function test_an_absent_ancestor_with_at_most_one_child_leaves_no_node(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $folder = $this->makeFolder($folderName)->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nReferences: <gone1@example.com>\r\nSubject: One\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
         // This chain puts c under an absent message; c's own empty
@@ -324,7 +324,7 @@ final class ImapThreadTest extends GreenmailTestCase
      */
     public function test_siblings_of_an_absent_parent_hang_under_a_node_with_no_message(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $folder = $this->makeFolder($folderName)->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nReferences: <gone@example.com>\r\nSubject: One\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
         $folder->appendMessage("Message-ID: <b@example.com>\r\nReferences: <gone@example.com>\r\nSubject: Two\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
@@ -350,7 +350,7 @@ final class ImapThreadTest extends GreenmailTestCase
     #[Group('greenmail-only')]
     public function test_the_last_absent_ancestor_names_the_subject_of_its_group(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $folder = $this->makeFolder($folderName)->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nReferences: <gone@example.com> <gone1@example.com>\r\nSubject: First\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
         $folder->appendMessage("Message-ID: <b@example.com>\r\nReferences: <gone@example.com> <gone2@example.com>\r\nSubject: Second\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
@@ -377,7 +377,7 @@ final class ImapThreadTest extends GreenmailTestCase
      */
     public function test_two_groups_without_a_root_merge_on_their_subject(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $folder = $this->makeFolder($folderName)->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nReferences: <gone1@example.com>\r\nSubject: Re: Shared Topic\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
         $folder->appendMessage("Message-ID: <b@example.com>\r\nReferences: <gone1@example.com>\r\nSubject: Re: Shared Topic\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
@@ -404,7 +404,7 @@ final class ImapThreadTest extends GreenmailTestCase
      */
     public function test_a_reply_older_than_the_original_is_still_filed_under_it(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $folder = $this->makeFolder($folderName)->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nSubject: Re: Shared Topic\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
         $folder->appendMessage("Message-ID: <b@example.com>\r\nSubject: Shared Topic\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
@@ -418,7 +418,7 @@ final class ImapThreadTest extends GreenmailTestCase
 
     public function test_se_uid_returns_uids_instead_of_msgnos(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $client = $this->makeFolder($folderName);
         $client->burnUid($folderName);
         $folder = $client->getFolder($folderName);
@@ -445,7 +445,7 @@ final class ImapThreadTest extends GreenmailTestCase
 
     public function test_empty_mailbox_returns_false(): void
     {
-        $folderName = 'ImapThread'.random_int(10000, 99999);
+        $folderName = 'ImapThread'.uniqid();
         $this->makeFolder($folderName);
         $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
 
@@ -459,7 +459,7 @@ final class ImapThreadTest extends GreenmailTestCase
 
     public function test_a_failed_thread_warns_the_same_way(): void
     {
-        $connection = $this->openConnectionToFolderThatThenDisappears('ImapThread'.random_int(10000, 99999));
+        $connection = $this->openConnectionToFolderThatThenDisappears('ImapThread'.uniqid());
 
         $this->assertSame(
             [false, ['imap_thread(): Function returned an empty tree']],

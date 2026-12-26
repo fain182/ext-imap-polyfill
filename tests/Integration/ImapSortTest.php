@@ -6,7 +6,7 @@ final class ImapSortTest extends GreenmailTestCase
 {
     private function seed(): string
     {
-        $folderName = 'ImapSort'.random_int(10000, 99999);
+        $folderName = 'ImapSort'.uniqid();
         $client = $this->makeFolder($folderName);
         $folder = $client->getFolder($folderName);
         $folder->appendMessage("From: alice@example.com\r\nSubject: First message\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nBody 1");
@@ -54,7 +54,7 @@ final class ImapSortTest extends GreenmailTestCase
 
     public function test_sort_with_se_uid_returns_uids(): void
     {
-        $folderName = 'ImapSort'.random_int(10000, 99999);
+        $folderName = 'ImapSort'.uniqid();
         $client = $this->makeFolder($folderName);
         $client->burnUid($folderName);
         $folder = $client->getFolder($folderName);
@@ -95,7 +95,7 @@ final class ImapSortTest extends GreenmailTestCase
      */
     public function test_sortsubject_follows_the_servers_ordering(): void
     {
-        $folderName = 'ImapSortSubject'.random_int(10000, 99999);
+        $folderName = 'ImapSortSubject'.uniqid();
         $client = $this->makeFolder($folderName);
         $folder = $client->getFolder($folderName);
         $folder->appendMessage("Subject: Re: Alpha\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\n1");
@@ -122,7 +122,7 @@ final class ImapSortTest extends GreenmailTestCase
 
     public function test_sort_empty_mailbox_returns_empty_array(): void
     {
-        $folderName = 'ImapSortEmpty'.random_int(10000, 99999);
+        $folderName = 'ImapSortEmpty'.uniqid();
         $this->makeFolder($folderName);
         $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
 

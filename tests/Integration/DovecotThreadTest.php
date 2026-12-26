@@ -16,7 +16,7 @@ final class DovecotThreadTest extends DovecotTestCase
      */
     private function seedThread(bool $burnUid = false): string
     {
-        $folderName = 'DcThread'.random_int(10000, 99999);
+        $folderName = 'DcThread'.uniqid();
         $client = $this->makeFolder($folderName);
         if ($burnUid) {
             $client->burnUid($folderName);
@@ -100,7 +100,7 @@ final class DovecotThreadTest extends DovecotTestCase
      */
     public function test_a_thread_without_its_root_hangs_under_a_node_with_no_message(): void
     {
-        $folderName = 'DcThread'.random_int(10000, 99999);
+        $folderName = 'DcThread'.uniqid();
         $folder = $this->makeFolder($folderName)->getFolder($folderName);
         $folder->appendMessage("Message-ID: <a@example.com>\r\nReferences: <gone@example.com>\r\nSubject: One\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
         $folder->appendMessage("Message-ID: <b@example.com>\r\nReferences: <gone@example.com>\r\nSubject: Two\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");

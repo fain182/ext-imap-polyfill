@@ -16,7 +16,7 @@ final class DovecotEmbeddedMessageSectionsTest extends DovecotTestCase
 {
     private function seedCarrier(): string
     {
-        $folderName = 'DcEmbedded'.random_int(10000, 99999);
+        $folderName = 'DcEmbedded'.uniqid();
         $this->makeFolder($folderName)->getFolder($folderName)->appendMessage(
             "Subject: Carrier\r\n"
             ."MIME-Version: 1.0\r\n"
