@@ -67,10 +67,7 @@ interface ConnectionBackend
 
     public function unsubscribeFolder(string $name): void;
 
-    /**
-     * @param string[]|null $flags
-     */
-    public function appendMessage(string $folder, string $message, ?array $flags, ?string $internalDate): void;
+    public function appendMessage(string $folder, string $message, ?string $flags, ?string $internalDate): void;
 
     public function fetchBodyStructure(int $messageNum, bool $byUid): BodyPart;
 

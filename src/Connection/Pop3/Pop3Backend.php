@@ -217,7 +217,7 @@ final class Pop3Backend implements ConnectionBackend
         // See subscribeFolder().
     }
 
-    public function appendMessage(string $folder, string $message, ?array $flags, ?string $internalDate): void
+    public function appendMessage(string $folder, string $message, ?string $flags, ?string $internalDate): void
     {
         throw new \RuntimeException('Append not valid for POP3');
     }
@@ -483,7 +483,7 @@ final class Pop3Backend implements ConnectionBackend
     public function store(string $command, array $args): void
     {
         [$sequence, $action, $flagsAtom] = $args;
-        $flagNames = array_filter(explode(' ', trim($flagsAtom, '()')));
+        $flagNames = array_filter(explode(' ', trim($flagsAtom, '() ')));
         $adding = str_starts_with($action, '+');
         $byUid = str_starts_with($command, 'UID');
 

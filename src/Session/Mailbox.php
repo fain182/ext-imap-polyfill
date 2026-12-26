@@ -32,6 +32,9 @@ final class Mailbox
     /** mail.h's SE_NOSERVER. */
     private const SE_NOSERVER = 0x10;
 
+    /** The pattern php_imap.c holds imap_append()'s $internal_date to, unanchored as it is there. */
+    private const INTERNAL_DATE = '/[0-3][0-9]-((Jan)|(Feb)|(Mar)|(Apr)|(May)|(Jun)|(Jul)|(Aug)|(Sep)|(Oct)|(Nov)|(Dec))-[0-9]{4} [0-2][0-9]:[0-5][0-9]:[0-5][0-9] [+-][0-9]{4}/';
+
     public function __construct(private readonly \IMAP\Connection $connection)
     {
     }
@@ -661,18 +664,18 @@ final class Mailbox
             // argument verbatim on the wire — a "{host}folder" spec is not
             // unwrapped and simply names a nonexistent folder server-side.
             $this->connection->backend()->copy($sequence, $folder, $uidMode);
-
-            // c-client's CP_MOVE predates the IMAP MOVE extension: it marks
-            // the source messages \Deleted after copying and leaves the
-            // expunge to the caller.
-            if ($options & CP_MOVE) {
-                $command = ($options & CP_UID) ? 'UID STORE' : 'STORE';
-                $this->connection->backend()->store($command, [$sequence, '+FLAGS.SILENT', '(\\Deleted)']);
-            }
         } catch (\Throwable $e) {
             ErrorStack::push($e->getMessage());
 
             return false;
+        }
+
+        // c-client's CP_MOVE predates the IMAP MOVE extension: it marks
+        // the source messages \Deleted after copying and leaves the
+        // expunge to the caller. Its answer is the COPY's alone: a STORE
+        // the server refuses only reaches the error stack.
+        if ($options & CP_MOVE) {
+            $this->storeFlags($sequence, '\\Deleted', $uidMode, '+FLAGS.SILENT');
         }
 
         return true;
@@ -736,7 +739,7 @@ final class Mailbox
             throw new \ValueError('imap_setflag_full(): Argument #4 ($options) must be ST_UID or 0');
         }
 
-        return $this->storeFlags($sequence, $flag, $options, '+FLAGS.SILENT');
+        return $this->storeFlags($sequence, $flag, UidMode::fromFlags($options, ST_UID), '+FLAGS.SILENT');
     }
 
     public function clearFlagFull(string $sequence, string $flag, int $options): bool
@@ -747,7 +750,7 @@ final class Mailbox
             throw new \ValueError('imap_clearflag_full(): Argument #4 ($options) must be ST_UID or 0');
         }
 
-        return $this->storeFlags($sequence, $flag, $options, '-FLAGS.SILENT');
+        return $this->storeFlags($sequence, $flag, UidMode::fromFlags($options, ST_UID), '-FLAGS.SILENT');
     }
 
     /**
@@ -755,13 +758,13 @@ final class Mailbox
      * imap_setflag_full/imap_clearflag_full return RETURN_TRUE
      * unconditionally, having thrown away mail_setflag_full()'s void.
      */
-    private function storeFlags(string $sequence, string $flag, int $options, string $item): bool
+    private function storeFlags(string $sequence, string $flag, UidMode $uidMode, string $item): bool
     {
-        $command = ($options & ST_UID) ? 'UID STORE' : 'STORE';
+        $command = $uidMode === UidMode::Uid ? 'UID STORE' : 'STORE';
 
         try {
             $this->connection->selectOrExamine();
-            $this->connection->backend()->store($command, [$sequence, $item, '('.trim($flag).')']);
+            $this->connection->backend()->store($command, [$sequence, $item, $flag]);
         } catch (\Throwable $e) {
             ErrorStack::push($e->getMessage());
         }
@@ -785,6 +788,11 @@ final class Mailbox
 
     public function append(string $folder, string $message, ?string $options, ?string $internalDate): bool
     {
+        if ($internalDate !== null && preg_match(self::INTERNAL_DATE, $internalDate) !== 1) {
+            Diagnostics::warn('imap_append(): Internal date not correctly formatted');
+            $internalDate = null;
+        }
+
         $this->connection->ensureOpen();
 
         try {
@@ -795,10 +803,8 @@ final class Mailbox
             return false;
         }
 
-        $flags = $options !== null ? (preg_split('/\s+/', trim($options)) ?: []) : null;
-
         try {
-            $this->connection->backend()->appendMessage($folderName, $message, $flags, $internalDate);
+            $this->connection->backend()->appendMessage($folderName, $message, $options, $internalDate);
         } catch (\Throwable $e) {
             ErrorStack::push($e->getMessage());
 

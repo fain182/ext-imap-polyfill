@@ -95,13 +95,13 @@ final class SpecSwitches
                 $delimiter = $at < $length ? $run[$at++] : '';
 
                 // The first one given wins, and a second is not a correction
-                // but a malformed spec.
+                // but a malformed spec. An empty value is one not given.
                 if (strcasecmp($name, 'service') === 0 && strlen($argument) < self::MAX_SERVICE && $service === null) {
-                    $service = strtolower($argument);
+                    $service = $argument !== '' ? strtolower($argument) : null;
                 } elseif (strcasecmp($name, 'user') === 0 && strlen($argument) < self::MAX_USER && $user === null) {
-                    $user = $argument;
+                    $user = $argument !== '' ? $argument : null;
                 } elseif (strcasecmp($name, 'authuser') === 0 && strlen($argument) < self::MAX_USER && $authuser === null) {
-                    $authuser = $argument;
+                    $authuser = $argument !== '' ? $argument : null;
                 } else {
                     throw MalformedSpec::of($mailbox);
                 }

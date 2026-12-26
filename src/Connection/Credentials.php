@@ -26,8 +26,8 @@ final class Credentials
     }
 
     /**
-     * The three refusals imap_login() (imap4r1.c) and pop3_auth() (pop3.c)
-     * open with, in their order, before any credential goes out.
+     * The refusals imap_login() (imap4r1.c) and pop3_auth() (pop3.c) open
+     * with, in their order, before any credential goes out.
      *
      * @param list<string> $capabilities as CAPABILITY reported them
      *
@@ -47,6 +47,11 @@ final class Credentials
         // authorization one, which only a SASL exchange can carry.
         if ($this->authuser !== null) {
             throw new \RuntimeException("Can't do /authuser with this server");
+        }
+
+        // An empty password is c-client's user declining to give one.
+        if ($this->password === '') {
+            throw new \RuntimeException('Login aborted');
         }
     }
 }
