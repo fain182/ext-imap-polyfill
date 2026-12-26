@@ -371,7 +371,8 @@ final class Pop3Backend implements ConnectionBackend
             $item === 'RFC822.SIZE' => (string) $this->size($uid),
             $item === 'RFC822.HEADER' => $this->header($uid)->getHeaderBlock(),
             $item === 'UID' => (string) $uid,
-            str_starts_with($item, 'BODY.PEEK[') || str_starts_with($item, 'BODY[') => $this->fetchSection($item, $uid),
+            str_starts_with($item, 'BODY.PEEK[') => $this->fetchSection($item, $uid),
+            str_starts_with($item, 'BODY[') => $this->fetchSectionAndSee($item, $uid),
             // Not a condition a caller can be in: every item the polyfill
             // asks for has an arm above. Answering '' for the rest would
             // make a new one look answered — which is how a raw
@@ -382,6 +383,24 @@ final class Pop3Backend implements ConnectionBackend
                 .'Reach it through the named operation on ConnectionBackend instead.'
             ),
         };
+    }
+
+    /**
+     * A read that did not ask to peek: pop3_text() sets elt->seen when it
+     * hands out the text, which every section but the message's own header
+     * is cut from. The flag lasts the session, POP3 having nowhere to keep
+     * it.
+     */
+    private function fetchSectionAndSee(string $item, int $uid): string
+    {
+        $text = $this->fetchSection($item, $uid);
+
+        if ($item !== 'BODY[HEADER]' && !(str_ends_with($item, '.MIME]') && $text === '')
+            && !in_array('\\Seen', $this->flags[$uid] ?? [], true)) {
+            $this->flags[$uid][] = '\\Seen';
+        }
+
+        return $text;
     }
 
     /**

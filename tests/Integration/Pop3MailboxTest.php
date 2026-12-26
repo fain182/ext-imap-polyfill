@@ -1034,6 +1034,30 @@ final class Pop3MailboxTest extends GreenmailTestCase
         imap_close($connection);
     }
 
+    /**
+     * POP3 has no flags to store, so the session keeps them: a message
+     * read is seen until the connection closes, unless the read peeked.
+     */
+    public function test_reading_a_message_marks_it_seen_for_the_session(): void
+    {
+        $this->seedPop3("Subject: Pop3 Peeked\r\n\r\nBody\r\n");
+        $count = $this->seedPop3("Subject: Pop3 Read\r\n\r\nBody\r\n");
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        imap_fetchheader($connection, $count);
+        $this->assertSame(0, imap_fetch_overview($connection, (string) $count)[0]->seen);
+
+        imap_body($connection, $count - 1, FT_PEEK);
+        imap_body($connection, $count);
+
+        $this->assertSame(0, imap_fetch_overview($connection, (string) ($count - 1))[0]->seen);
+        $this->assertSame(1, imap_fetch_overview($connection, (string) $count)[0]->seen);
+        $this->assertNotContains($count, (array) imap_search($connection, 'UNSEEN'));
+        $this->assertContains($count - 1, (array) imap_search($connection, 'UNSEEN'));
+
+        imap_close($connection);
+    }
+
     private function seedPop3(string $message): int
     {
         self::seedClient()->getFolder('INBOX')->appendMessage($message);
