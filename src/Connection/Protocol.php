@@ -31,6 +31,9 @@ use ImapPolyfill\Support\Timeouts;
  */
 final class Protocol implements ConnectionBackend
 {
+    /** c-client's MAXCOMMAND, the longest message set it puts in one command. */
+    private const MAX_SEQUENCE_LENGTH = 1000;
+
     private ?string $selectedFolder = null;
 
     private bool $selectedReadOnly = false;
@@ -306,9 +309,7 @@ final class Protocol implements ConnectionBackend
     public function fetch(array $items, array $ids, ?int $to, UidMode $uidMode): array
     {
         if ($to === null) {
-            $named = array_flip($ids);
-
-            return $this->fetchSet(implode(',', $ids), $items, $uidMode, static fn (int $id): bool => isset($named[$id]));
+            return $this->fetchMessages($ids, $items, $uidMode);
         }
 
         $from = (int) reset($ids);
@@ -361,9 +362,7 @@ final class Protocol implements ConnectionBackend
         $unknown = array_values(array_filter($msgnos, static fn (int $msgno): bool => $messages->uid($msgno) === null));
 
         if ($unknown !== []) {
-            $named = array_flip($unknown);
-
-            foreach ($this->fetchSet(implode(',', $unknown), ['UID'], UidMode::Msgno, static fn (int $msgno): bool => isset($named[$msgno])) as $msgno => $uid) {
+            foreach ($this->fetchMessages($unknown, ['UID'], UidMode::Msgno) as $msgno => $uid) {
                 $messages->learnUid($msgno, (int) $uid);
             }
         }
@@ -507,13 +506,10 @@ final class Protocol implements ConnectionBackend
      */
     public function eachSummary(array $ids, UidMode $uidMode, \Closure $each): void
     {
-        $named = array_flip($ids);
-
-        $this->fetchSet(
-            implode(',', $ids),
+        $this->fetchMessages(
+            $ids,
             ['UID', 'ENVELOPE', 'BODY.PEEK[HEADER.FIELDS (REFERENCES)]', 'INTERNALDATE', 'RFC822.SIZE', 'FLAGS'],
             $uidMode,
-            static fn (int $id): bool => isset($named[$id]),
             static function (int $id, mixed $message) use ($each): void {
                 $each($id, new MessageSummary(
                     (int) $message['UID'],
@@ -551,13 +547,10 @@ final class Protocol implements ConnectionBackend
 
         if ($missing !== []) {
             $fast = ['UID', 'INTERNALDATE', 'RFC822.SIZE'];
-            $named = array_flip($missing);
-
-            $this->fetchSet(
-                implode(',', $missing),
+            $this->fetchMessages(
+                $missing,
                 $criterion->needsEnvelope() ? [...$fast, 'ENVELOPE'] : $fast,
                 UidMode::Msgno,
-                static fn (int $msgno): bool => isset($named[$msgno]),
                 static function (int $msgno, mixed $message) use ($messages): void {
                     $internalDate = (string) $message['INTERNALDATE'];
                     $size = (int) $message['RFC822.SIZE'];
@@ -707,6 +700,77 @@ final class Protocol implements ConnectionBackend
         if (!$this->hasCapability('QUOTA')) {
             throw new \RuntimeException('Quota not available on this IMAP server');
         }
+    }
+
+    /**
+     * A FETCH of the messages named one by one, as c-client sends one: runs
+     * of consecutive ids written as ranges, and a set that still would not
+     * fit MAXCOMMAND split over several commands (imap_send()'s SEQUENCE
+     * argument). A whole folder is one short line that way, where a comma
+     * list of it runs past the line length servers accept.
+     *
+     * @param int[] $ids
+     * @param string[] $items
+     *
+     * @return array<int, mixed>
+     */
+    private function fetchMessages(array $ids, array $items, UidMode $uidMode, ?\Closure $each = null): array
+    {
+        $named = array_flip($ids);
+        $byId = [];
+
+        foreach (self::sequenceSets($ids) as $set) {
+            $byId += $this->fetchSet($set, $items, $uidMode, static fn (int $id): bool => isset($named[$id]), $each);
+        }
+
+        return $byId;
+    }
+
+    /**
+     * @param int[] $ids
+     *
+     * @return string[]
+     */
+    private static function sequenceSets(array $ids): array
+    {
+        $ranges = [];
+        $first = $last = null;
+
+        foreach ($ids as $id) {
+            if ($last !== null && $id === $last + 1) {
+                $last = $id;
+
+                continue;
+            }
+
+            if ($first !== null) {
+                $ranges[] = $first === $last ? (string) $first : $first.':'.$last;
+            }
+
+            $first = $last = $id;
+        }
+
+        if ($first !== null) {
+            $ranges[] = $first === $last ? (string) $first : $first.':'.$last;
+        }
+
+        $sets = [];
+        $set = '';
+
+        foreach ($ranges as $range) {
+            if ($set !== '' && strlen($set) + 1 + strlen($range) > self::MAX_SEQUENCE_LENGTH) {
+                $sets[] = $set;
+                $set = '';
+            }
+
+            $set .= ($set === '' ? '' : ',').$range;
+        }
+
+        if ($set !== '') {
+            $sets[] = $set;
+        }
+
+        return $sets;
     }
 
     /**

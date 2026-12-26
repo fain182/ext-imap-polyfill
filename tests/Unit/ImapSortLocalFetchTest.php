@@ -31,7 +31,7 @@ class ImapSortLocalFetchTest extends TestCase
         ]);
 
         $this->assertSame([2, 1], imap_sort($connection, SORTSIZE, false));
-        $this->stream->assertWritten('TAG3 FETCH 1,2 (UID INTERNALDATE RFC822.SIZE)');
+        $this->stream->assertWritten('TAG3 FETCH 1:2 (UID INTERNALDATE RFC822.SIZE)');
     }
 
     /**
@@ -56,8 +56,8 @@ class ImapSortLocalFetchTest extends TestCase
         $this->assertSame([1, 2], imap_sort($connection, SORTSIZE, true));
         $this->assertSame([9, 7], imap_sort($connection, SORTSUBJECT, false, SE_UID));
 
-        $this->stream->assertWritten('TAG3 FETCH 1,2 (UID INTERNALDATE RFC822.SIZE)');
-        $this->stream->assertWritten('TAG4 FETCH 1,2 (UID INTERNALDATE RFC822.SIZE ENVELOPE)');
+        $this->stream->assertWritten('TAG3 FETCH 1:2 (UID INTERNALDATE RFC822.SIZE)');
+        $this->stream->assertWritten('TAG4 FETCH 1:2 (UID INTERNALDATE RFC822.SIZE ENVELOPE)');
         $this->stream->assertNotWritten('FETCH');
     }
 
