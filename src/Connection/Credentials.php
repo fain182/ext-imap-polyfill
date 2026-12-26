@@ -18,7 +18,7 @@ final class Credentials
 {
     public function __construct(
         public readonly string $user,
-        public readonly string $password,
+        #[\SensitiveParameter] public readonly string $password,
         public readonly ?string $authuser = null,
         public readonly bool $anonymous = false,
         public readonly bool $secure = false,

@@ -44,7 +44,7 @@ final class Session
     /**
      * @param array<array-key, mixed> $options
      */
-    public static function open(string $mailbox, string $user, string $password, int $flags, int $retries, array $options = []): \IMAP\Connection|false
+    public static function open(string $mailbox, string $user, #[\SensitiveParameter] string $password, int $flags, int $retries, array $options = []): \IMAP\Connection|false
     {
         if ($flags && ($flags & ~(OP_READONLY | OP_ANONYMOUS | OP_HALFOPEN | CL_EXPUNGE | OP_DEBUG
                 | OP_SHORTCACHE | OP_SILENT | OP_PROTOTYPE | OP_SECURE)) !== 0) {
@@ -188,7 +188,7 @@ final class Session
         }
     }
 
-    public static function connectImap(MailboxSpec $spec, Credentials $credentials): ConnectionBackend|false
+    public static function connectImap(MailboxSpec $spec, #[\SensitiveParameter] Credentials $credentials): ConnectionBackend|false
     {
         try {
             return Backends::imap($spec, $credentials);
@@ -199,7 +199,7 @@ final class Session
         }
     }
 
-    public static function connectPop3(MailboxSpec $spec, string $mailbox, Credentials $credentials): ConnectionBackend|false
+    public static function connectPop3(MailboxSpec $spec, string $mailbox, #[\SensitiveParameter] Credentials $credentials): ConnectionBackend|false
     {
         // pop3.c refuses before it dials: the protocol has no anonymous
         // access to offer, so there is nothing to try.
@@ -464,14 +464,7 @@ final class Session
             $spec->switches->anonymous || (bool) ($flags & OP_ANONYMOUS),
             $spec->switches->secure,
         );
-        // Compared against what this connection negotiated, not against what
-        // the spec asked for: reopening the same host would upgrade the same
-        // way, and reading /tls as a difference would redial every time.
-        $prefix = $spec->normalizedPrefixBase($credentials->secure, $this->connection->backend()->upgradedToTls());
-
-        // A different login is a different session, whatever the host:
-        // mail_usable_network_stream() will not recycle a stream across one.
-        // Nor does mail_open() recycle a POP3 stream at all, its driver
+        // mail_open() does not recycle a POP3 stream at all, its driver
         // lacking DR_RECYCLE: the session is closed, committing the DELEs an
         // expunge sent, and a new one numbers the messages afresh with no
         // flags set.
@@ -479,7 +472,7 @@ final class Session
         // Nor can c-client leave a selection behind on a server without
         // UNSELECT: going half-open there logs out and dials again
         // (imap4r1.c, imap_open).
-        if ($isPop3 || $prefix !== $this->connection->mailboxPrefix() || $credentials->user !== $this->connection->user()
+        if ($isPop3 || !$this->canRecycleFor($spec)
             || ($halfOpen && !$this->connection->backend()->hasCapability('UNSELECT'))) {
             $status = $this->redial($spec, $mailbox, $isPop3, $credentials, $readOnly, $halfOpen);
 
@@ -504,8 +497,16 @@ final class Session
             // Losing the socket is not losing the connection: c-client
             // dials the host again and logs back in rather than reporting
             // a dead stream, which is what makes a session survive a server
-            // that hangs up on it. Same host as before — the prefix matched.
-            $status = $this->redial($spec, $mailbox, $isPop3, $credentials, $readOnly, $halfOpen);
+            // that hangs up on it.
+            //
+            // Where c-client dials what the spec says, this dials what the
+            // connection was reached by: canRecycleFor() took the spec as a
+            // name for this server whatever port and switches it left out,
+            // and dialled as written, one that left them out would send the
+            // password of a session opened over TLS to the default port in
+            // the clear.
+            $own = MailboxSpec::parse($this->connection->mailboxPrefix().'}'.$spec->folder);
+            $status = $this->redial($own, $mailbox, $isPop3, $credentials, $readOnly, $halfOpen);
 
             if ($status === false) {
                 return false;
@@ -535,13 +536,31 @@ final class Session
     }
 
     /**
+     * mail_usable_network_stream(): whether the spec names the server and
+     * the login this connection already has. A port or a user the spec
+     * leaves out matches whatever the connection uses, and no TLS switch
+     * takes part: the spec is read as a name for the server, not as a
+     * request for how to reach it.
+     */
+    private function canRecycleFor(MailboxSpec $spec): bool
+    {
+        $current = MailboxSpec::parse($this->connection->mailboxPrefix().'}');
+
+        return strcasecmp($current->host, $spec->host) === 0
+            && $current->service === $spec->service
+            && ($spec->switches->port === null || $spec->switches->port === $current->port)
+            && $spec->switches->anonymous === $this->connection->isAnonymous()
+            && ($spec->switches->user === null || $spec->switches->user === $this->connection->user());
+    }
+
+    /**
      * Ends the session the IMAP\Connection holds, opens another from the
      * credentials imap_open() kept, hands it over in place of the old one, and
      * selects the spec's folder on it — the whole of what c-client's
      * mail_open() does to a stream it is reopening elsewhere, and to one
      * whose socket is gone.
      */
-    private function redial(MailboxSpec $spec, string $mailbox, bool $isPop3, Credentials $credentials, bool $readOnly, bool $halfOpen): FolderState|false
+    private function redial(MailboxSpec $spec, string $mailbox, bool $isPop3, #[\SensitiveParameter] Credentials $credentials, bool $readOnly, bool $halfOpen): FolderState|false
     {
         $this->connection->disconnect();
 

@@ -31,7 +31,7 @@ final class LoginTrials
      *
      * @throws LoginRefused when every trial was refused
      */
-    public static function attempt(\Closure $login): void
+    public static function attempt(#[\SensitiveParameter] \Closure $login): void
     {
         $refusals = [];
 
