@@ -15,9 +15,6 @@ use ImapPolyfill\Address\Rfc822Cursor;
  */
 final class MessageId
 {
-    /** c-client's BADHOST, the host an id without one is given. */
-    private const MISSING_HOST = '.MISSING-HOST-NAME.';
-
     public static function first(string $header): ?string
     {
         return self::next(new Rfc822Cursor($header));
@@ -46,7 +43,7 @@ final class MessageId
             return null;
         }
 
-        $address = Address::parseRouteAddress($cursor, self::MISSING_HOST)[0] ?? null;
+        $address = Address::parseRouteAddress($cursor, Address::MISSING_HOST)[0] ?? null;
 
         return $address?->mailbox !== null && $address->host !== null
             ? $address->mailbox.'@'.$address->host

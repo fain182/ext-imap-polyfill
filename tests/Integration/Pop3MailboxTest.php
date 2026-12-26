@@ -259,6 +259,22 @@ final class Pop3MailboxTest extends GreenmailTestCase
         imap_close($connection);
     }
 
+    /** What cron writes, with no host for the server's own to stand in for. */
+    public function test_an_address_without_a_host_is_given_the_missing_host_name(): void
+    {
+        $marker = 'Pop3Cron'.uniqid();
+        $count = $this->seedPop3("Subject: {$marker}\r\nFrom: root (Cron Daemon)\r\nTo: root\r\n\r\nBody\r\n");
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $overview = imap_fetch_overview($connection, (string) $count)[0];
+        $this->assertSame('Cron Daemon <root@".MISSING-HOST-NAME.">', $overview->from);
+        $this->assertSame('root@".MISSING-HOST-NAME."', $overview->to);
+        $this->assertSame('.MISSING-HOST-NAME.', imap_headerinfo($connection, $count)->from[0]->host);
+        $this->assertSame([$count], imap_search($connection, "SUBJECT {$marker} FROM \"MISSING-HOST\""));
+
+        imap_close($connection);
+    }
+
     /** The envelope is parsed once, so its complaint is logged once. */
     public function test_a_search_logs_a_malformed_address_once(): void
     {
@@ -275,6 +291,78 @@ final class Pop3MailboxTest extends GreenmailTestCase
         $this->assertCount(1, array_keys(imap_errors() ?: [], $complaint, true));
 
         imap_close($connection);
+    }
+
+    /**
+     * One entry per envelope parse, each logging the two malformed
+     * addresses. A date reads every envelope before the flags are looked at,
+     * a body parses it anew, and a TEXT found in the header parses nothing.
+     *
+     * @return array<string, array{string, int}>
+     */
+    public static function searchesOverAMalformedAddress(): array
+    {
+        return [
+            'date' => ['SINCE "1-Jan-2020"', 1],
+            'body' => ['BODY "MARKERbody"', 1],
+            'subject' => ['SUBJECT "MARKER"', 1],
+            'text in the header' => ['TEXT "MARKER"', 0],
+            'text in the body' => ['TEXT "MARKERbody"', 1],
+            'flag' => ['UNSEEN', 0],
+            'date after a flag that fails' => ['SEEN SINCE "1-Jan-2020"', 1],
+            'subject before a flag that fails' => ['SUBJECT "MARKER" SEEN', 0],
+            'date and body' => ['SINCE "1-Jan-2020" BODY "MARKERbody"', 2],
+            'body before a subject' => ['BODY "MARKERbody" SUBJECT "MARKER"', 2],
+            'body before a subject that fails' => ['BODY "MARKERbody" SUBJECT "MARKERbody"', 1],
+        ];
+    }
+
+    #[DataProvider('searchesOverAMalformedAddress')]
+    public function test_a_search_logs_a_malformed_address_each_time_the_envelope_is_parsed(string $criteria, int $parses): void
+    {
+        $marker = 'Pop3Log'.uniqid();
+        $this->seedPop3(
+            "Date: Mon, 1 Jan 2024 10:00:00 +0000\r\nSubject: {$marker}\r\n"
+            ."From: Mail {$marker} <>\r\nTo: a@x.org {$marker}@x.org\r\n\r\n{$marker}body\r\n"
+        );
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        imap_errors();
+
+        imap_search($connection, str_replace('MARKER', $marker, $criteria));
+
+        $complaints = [
+            "Must use comma to separate addresses: {$marker} <>",
+            "Must use comma to separate addresses: {$marker}@x.org",
+        ];
+        $this->assertSame(
+            $parses === 0 ? [] : array_merge(...array_fill(0, $parses, $complaints)),
+            array_values(array_intersect(imap_errors() ?: [], $complaints)),
+        );
+
+        imap_close($connection);
+    }
+
+    /** Parsing the body parses the envelope with it, one already read included. */
+    public function test_reading_the_structure_logs_a_malformed_address_again(): void
+    {
+        $marker = 'Pop3Struct'.uniqid();
+        $count = $this->seedPop3("Subject: {$marker}\r\nTo: a@x.org {$marker}@x.org\r\n\r\nBody\r\n");
+        $countComplaints = static function (callable $read) use ($marker): int {
+            $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+            imap_errors();
+            $read($connection);
+            $errors = imap_errors() ?: [];
+            imap_close($connection);
+
+            return count(array_keys($errors, "Must use comma to separate addresses: {$marker}@x.org", true));
+        };
+
+        $this->assertSame(1, $countComplaints(static fn ($connection) => imap_fetchstructure($connection, $count)));
+        $this->assertSame(1, $countComplaints(static fn ($connection) => imap_fetchbody($connection, $count, '1')));
+        $this->assertSame(2, $countComplaints(static function ($connection) use ($count): void {
+            imap_headerinfo($connection, $count);
+            imap_fetchstructure($connection, $count);
+        }));
     }
 
     public function test_a_search_folds_case_beyond_ascii(): void
@@ -459,6 +547,96 @@ final class Pop3MailboxTest extends GreenmailTestCase
         $this->assertSame(
             [$count, $count - 1],
             imap_sort($connection, SORTFROM, false, 0, "FROM \"{$marker}\""),
+        );
+
+        imap_close($connection);
+    }
+
+    /**
+     * Seeds the POP3 INBOX and opens it, on a session that has read none of
+     * the messages: c-client remembers the day of one it has.
+     *
+     * @return array{\IMAP\Connection, array<int, string>} the connection, and each seeded message's name by its number
+     */
+    private function openWithBrokenDates(): array
+    {
+        $dates = [
+            'in 2015' => 'Tue, 3 Feb 2015 10:00:00 +0000',
+            'a zone that is none' => 'Tue, 12 Oct 2010 16:21:05 H0500',
+            'the year 3609' => 'Mon, 30 Jun 3609 15:33:50 +0600',
+            'hour 25 in 2018' => 'Fri, 12 Oct 2018 25:00:00 +0000',
+            'in 2020' => 'Mon, 3 Feb 2020 10:00:00 +0000',
+            'in 2005' => 'Thu, 3 Feb 2005 10:00:00 +0000',
+        ];
+        $tag = uniqid();
+        $folder = self::seedClient()->getFolder('INBOX');
+
+        foreach (array_values($dates) as $index => $date) {
+            $folder->appendMessage("Message-ID: <{$index}.{$tag}@example.com>\r\nDate: {$date}\r\nSubject: {$tag} {$index}\r\n\r\nBody\r\n");
+        }
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        $count = imap_num_msg($connection);
+
+        return [$connection, array_combine(range($count - count($dates) + 1, $count), array_keys($dates))];
+    }
+
+    /**
+     * @param list<int> $msgnos
+     * @param array<int, string> $names
+     *
+     * @return list<string> the seeded messages' names, the rest of the shared INBOX left out
+     */
+    private static function namesInOrder(array $msgnos, array $names): array
+    {
+        $order = [];
+        foreach ($msgnos as $msgno) {
+            if (isset($names[$msgno])) {
+                $order[] = $names[$msgno];
+            }
+        }
+
+        return $order;
+    }
+
+    /**
+     * The date refused for its time is left out: the extension sorts it
+     * first, or by its day once the session has fetched the envelope, and
+     * this package always by its day.
+     */
+    public function test_a_local_sort_reads_dates_the_way_c_client_does(): void
+    {
+        [$connection, $names] = $this->openWithBrokenDates();
+
+        $order = self::namesInOrder(imap_sort($connection, SORTDATE, false), $names);
+
+        $this->assertSame(
+            ['the year 3609', 'in 2005', 'a zone that is none', 'in 2015', 'in 2020'],
+            array_values(array_diff($order, ['hour 25 in 2018'])),
+        );
+
+        imap_close($connection);
+    }
+
+    /**
+     * Threading fetches the envelope first, which leaves the message the
+     * day of a date whose time is refused, and falls back on that.
+     */
+    public function test_local_threading_reads_dates_the_way_c_client_does(): void
+    {
+        [$connection, $names] = $this->openWithBrokenDates();
+
+        $tree = imap_thread($connection);
+        $roots = [];
+        $node = 0;
+        do {
+            $roots[] = $tree[$node.'.num'];
+            $node = $tree[$node.'.branch'];
+        } while ($node !== 0);
+
+        $this->assertSame(
+            ['the year 3609', 'in 2005', 'a zone that is none', 'in 2015', 'hour 25 in 2018', 'in 2020'],
+            self::namesInOrder($roots, $names),
         );
 
         imap_close($connection);
