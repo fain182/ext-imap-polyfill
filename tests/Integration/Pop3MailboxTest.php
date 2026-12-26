@@ -1045,6 +1045,10 @@ final class Pop3MailboxTest extends GreenmailTestCase
         $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
 
         imap_fetchheader($connection, $count);
+        // Nothing of the message's text is handed out for these either: a
+        // part that is not there, and a MIME header a single part has none of.
+        imap_fetchbody($connection, $count, '9');
+        imap_fetchmime($connection, $count, '1');
         $this->assertSame(0, imap_fetch_overview($connection, (string) $count)[0]->seen);
 
         imap_body($connection, $count - 1, FT_PEEK);
