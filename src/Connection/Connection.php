@@ -157,6 +157,30 @@ final class Connection
     }
 
     /**
+     * imap_object_destroy(): a connection nobody closed is closed as
+     * imap_close() would have, with the flags the stream remembers. That is
+     * where a CL_EXPUNGE given to imap_open() takes effect in a script that
+     * simply ends, and where a POP3 session gets the QUIT that commits its
+     * deletions.
+     */
+    public function __destruct()
+    {
+        if ($this->closed) {
+            return;
+        }
+
+        if ($this->expungeOnClose) {
+            try {
+                $this->backend->expunge();
+            } catch (\RuntimeException) {
+                // As in imap_close(): c-client looks at no answer here.
+            }
+        }
+
+        $this->disconnect();
+    }
+
+    /**
      * Ends the session this stream holds, as mail_open() flushes a stream it
      * cannot recycle before it dials the next one: a POP3 server that locks
      * the maildrop would refuse a second session while the first is alive.

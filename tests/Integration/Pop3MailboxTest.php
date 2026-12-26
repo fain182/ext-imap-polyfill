@@ -537,6 +537,25 @@ final class Pop3MailboxTest extends GreenmailTestCase
         imap_close($connection);
     }
 
+    /**
+     * POP3 deletes at QUIT, and a connection that is dropped rather than
+     * closed still says it.
+     */
+    public function test_an_expunge_is_kept_by_a_connection_that_was_never_closed(): void
+    {
+        $count = $this->seedPop3("Subject: Pop3 Dropped\r\n\r\nBody");
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        imap_delete($connection, (string) $count);
+        imap_expunge($connection);
+        unset($connection);
+
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        $this->assertSame($count - 1, imap_num_msg($connection));
+
+        imap_close($connection);
+    }
+
     public function test_mail_copy_and_move_fail(): void
     {
         $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
