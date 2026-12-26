@@ -68,6 +68,17 @@ jobs:
       - name: Integration tests
         run: make test-integration
 
+  # On a container of its own, so no PHP is set up here.
+  lint:
+    name: "Syntax under PHP 8.1"
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Lint
+        run: make lint
+
   phpstan:
     name: "PHPStan"
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
@@ -152,3 +163,23 @@ jobs:
 
       - name: Run the extension's own tests
         run: make phpt
+
+  cross-check:
+    name: "Cross-check against Dovecot (PHP 8.5)"
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up PHP 8.5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: ':imap'
+          coverage: none
+
+      - name: Composer install
+        run: make install
+
+      - name: Run the suite against Dovecot
+        run: make cross-check
