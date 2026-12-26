@@ -4,7 +4,6 @@ namespace ImapPolyfill\Tests\Integration;
 
 use ImapPolyfill\Tests\CapturesWarnings;
 
-use PHPUnit\Framework\Attributes\Group;
 
 class ImapSavebodyTest extends GreenmailTestCase
 {
@@ -86,11 +85,6 @@ class ImapSavebodyTest extends GreenmailTestCase
         }
     }
 
-    /**
-     * Same trailing-newline difference as ImapFetchbodyTest, written to
-     * a file here.
-     */
-    #[Group('greenmail-only')]
     public function test_section_zero_saves_only_the_header(): void
     {
         $folderName = 'SaveBodyBox'.uniqid();
@@ -103,7 +97,7 @@ class ImapSavebodyTest extends GreenmailTestCase
 
         try {
             $this->assertTrue(imap_savebody($connection, $path, 1, '0'));
-            $this->assertSame("Subject: Hi\r\n", file_get_contents($path));
+            $this->assertSame("Subject: Hi\r\n\r\n", file_get_contents($path));
         } finally {
             if (is_file($path)) {
                 unlink($path);

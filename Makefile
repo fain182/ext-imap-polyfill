@@ -43,7 +43,11 @@ GREENMAIL_IMAPS_PORT ?= $(word 3,$(FIXTURE_PORTS))
 GREENMAIL_POP3S_PORT ?= $(word 4,$(FIXTURE_PORTS))
 ## One user per suite that can run at the same time as another: testuser for
 ## the suite on the host, parity for the one in the parity container.
-GREENMAIL_OPTS := -Dgreenmail.setup.test.imap -Dgreenmail.setup.test.pop3 -Dgreenmail.setup.test.imaps -Dgreenmail.setup.test.pop3s -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=testuser:testpass@localhost,parity:testpass@localhost
+##
+## STARTTLS is off because c-client upgrades whenever a server offers it, and
+## cannot complete the handshake with Greenmail: every imap_open() in the
+## parity run would fail.
+GREENMAIL_OPTS := -Dgreenmail.setup.test.imap -Dgreenmail.setup.test.pop3 -Dgreenmail.setup.test.imaps -Dgreenmail.setup.test.pop3s -Dgreenmail.setup.starttlsenabled=false -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=testuser:testpass@localhost,parity:testpass@localhost
 DOVECOT_IMAGE := $(call compose_image,dovecot/dovecot)
 DOVECOT_NAME := $(INSTANCE)-dovecot
 DOVECOT_PORT ?= $(word 5,$(FIXTURE_PORTS))

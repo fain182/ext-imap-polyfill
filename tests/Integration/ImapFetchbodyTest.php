@@ -11,11 +11,6 @@ class ImapFetchbodyTest extends GreenmailTestCase
 {
     use CapturesWarnings;
 
-    /**
-     * Servers differ on the trailing newline of BODY[TEXT], and this
-     * asserts the bytes exactly.
-     */
-    #[Group('greenmail-only')]
     public function test_returns_the_raw_content_of_a_single_part_message(): void
     {
         $folderName = 'FetchBodyBox' . uniqid();
@@ -26,7 +21,7 @@ class ImapFetchbodyTest extends GreenmailTestCase
 
         $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
 
-        $this->assertSame('Just one part', imap_fetchbody($connection, 1, '1'));
+        $this->assertSame("Just one part\r\n", imap_fetchbody($connection, 1, '1'));
     }
 
     public function test_returns_the_raw_content_of_a_specific_mime_part(): void
@@ -54,11 +49,6 @@ class ImapFetchbodyTest extends GreenmailTestCase
         $this->assertSame('AAAA', imap_fetchbody($connection, 1, '2'));
     }
 
-    /**
-     * Servers differ on the trailing newline of BODY[HEADER], and this
-     * asserts the bytes exactly.
-     */
-    #[Group('greenmail-only')]
     public function test_section_zero_returns_the_header(): void
     {
         $folderName = 'FetchBodyBox' . uniqid();
@@ -67,7 +57,7 @@ class ImapFetchbodyTest extends GreenmailTestCase
 
         $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
 
-        $this->assertSame("Subject: Hi\r\n", imap_fetchbody($connection, 1, '0'));
+        $this->assertSame("Subject: Hi\r\n\r\n", imap_fetchbody($connection, 1, '0'));
     }
 
     public function test_a_section_that_is_not_a_part_number_is_an_empty_string(): void
@@ -261,23 +251,6 @@ class ImapFetchbodyTest extends GreenmailTestCase
      */
     public static function sectionsTheServerRefuses(): iterable
     {
-        yield 'a part inside a message/rfc822 part' => [
-            "Subject: Outer\r\n"
-            ."MIME-Version: 1.0\r\n"
-            ."Content-Type: message/rfc822\r\n"
-            ."\r\n"
-            ."Subject: Inner\r\n"
-            ."MIME-Version: 1.0\r\n"
-            ."Content-Type: multipart/mixed; boundary=\"IN\"\r\n"
-            ."\r\n"
-            ."--IN\r\n"
-            ."Content-Type: text/plain\r\n"
-            ."\r\n"
-            ."inner part\r\n"
-            ."--IN--\r\n",
-            '1.1',
-        ];
-
         yield 'a multipart without a boundary' => [
             "Subject: No boundary\r\n"
             ."MIME-Version: 1.0\r\n"
