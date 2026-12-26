@@ -395,9 +395,24 @@ final class Mailbox
     private function fetchSection(int $messageNum, string $section, int $flags, string $function): string|false
     {
         $uidMode = UidMode::fromFlags($flags, FT_UID);
-        // ext-imap's section "0" is a legacy alias for the top-level header,
-        // not a literal MIME part index.
-        $wireSection = $section === '0' ? 'HEADER' : $section;
+        // mail_fetch_body()'s "kludge for old section 0 header": "0" is the
+        // message's own header, and a section ending in ".0" is the header
+        // of the message attached as the part in front of it. The test is
+        // c-client's strstr(), so the first ".0" has to be the last thing
+        // in the section, and ".0" alone ties the section off empty, which
+        // is the message's own header again.
+        if ($section === '.0') {
+            $section = '0';
+        }
+
+        $attachedIn = strlen($section) > 2 && strpos($section, '.0') === strlen($section) - 2
+            ? substr($section, 0, -2)
+            : null;
+        $wireSection = match (true) {
+            $section === '0' => 'HEADER',
+            $attachedIn !== null => $attachedIn.'.HEADER',
+            default => $section,
+        };
 
         // Asked here and again inside fetchItem() below, because the probe
         // between the two must not run for a message that is not there: it
@@ -439,7 +454,11 @@ final class Mailbox
                 return false;
             }
 
-            if (BodyStructure::resolveSection($structure, $wireSection) === null) {
+            $part = BodyStructure::resolveSection($structure, $attachedIn ?? $wireSection);
+
+            // mail_fetch_header() answers "" for a part that is not there
+            // or is not a message/rfc822.
+            if ($part === null || ($attachedIn !== null && !$part->isEmbeddedMessage())) {
                 return '';
             }
         }

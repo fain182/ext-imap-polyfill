@@ -58,4 +58,22 @@ final class DovecotEmbeddedMessageSectionsTest extends DovecotTestCase
         $this->assertSame('<b>Enclosed html</b>', imap_fetchbody($connection, 1, '2.2'));
         $this->assertSame('', imap_fetchbody($connection, 1, '2.3'));
     }
+
+    /**
+     * The old way to ask for a header: "0" for the message's own, and ".0"
+     * after a part for the header of the message attached there.
+     */
+    public function test_section_zero_after_a_part_is_the_header_of_the_message_attached_there(): void
+    {
+        $connection = imap_open(self::mailboxSpec($this->seedCarrier()), self::user(), self::password());
+
+        $this->assertSame(
+            "Subject: Forwarded\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"B2\"\r\n\r\n",
+            imap_fetchbody($connection, 1, '2.0'),
+        );
+        $this->assertSame('', imap_fetchbody($connection, 1, '1.0'));
+        $this->assertSame('', imap_fetchbody($connection, 1, '3.0'));
+        $this->assertSame(imap_fetchbody($connection, 1, '0'), imap_fetchbody($connection, 1, '.0'));
+        $this->assertStringStartsWith('Subject: Carrier', imap_fetchbody($connection, 1, '.0'));
+    }
 }
