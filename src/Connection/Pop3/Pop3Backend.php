@@ -4,6 +4,7 @@ namespace ImapPolyfill\Connection\Pop3;
 
 use ImapPolyfill\Connection\CommandFailedException;
 use ImapPolyfill\Connection\ConnectionBackend;
+use ImapPolyfill\Connection\ConnectionClosedException;
 use ImapPolyfill\Connection\FolderState;
 use ImapPolyfill\Connection\ListedFolder;
 use ImapPolyfill\Connection\MessageCache;
@@ -241,7 +242,15 @@ final class Pop3Backend implements ConnectionBackend
     {
         $uid = $byUid ? $this->knownUid($messageNum) : $this->messages->uidTable()->uidOf($messageNum);
 
-        return $this->structure($uid)->toBodyPart();
+        try {
+            return $this->structure($uid)->toBodyPart();
+        } catch (ConnectionClosedException $e) {
+            // mail_fetch_structure() ignores what pop3_text() answered, and
+            // parses the header it has over a body of nothing.
+            ErrorStack::push($e->getMessage());
+
+            return MimeBody::parse($this->headerCache[$uid] ?? new RawMessage(''))->toBodyPart();
+        }
     }
 
     public function eachSummary(array $ids, UidMode $uidMode, \Closure $each): void
@@ -515,6 +524,11 @@ final class Pop3Backend implements ConnectionBackend
     public function uidTable(): UidTable
     {
         return $this->messages->uidTable();
+    }
+
+    public function holdsUid(int $uid): bool
+    {
+        return $this->messages->uidTable()->holds($uid);
     }
 
     public function uids(array $msgnos): array

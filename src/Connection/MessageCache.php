@@ -118,6 +118,12 @@ final class MessageCache
         return $this->counted()[$msgno - 1] ?? null;
     }
 
+    /** Whether a message is known to have this uid, others being unknown or not. */
+    public function hasLearnedUid(int $uid): bool
+    {
+        return in_array($uid, $this->counted(), true);
+    }
+
     public function learnUid(int $msgno, int $uid): void
     {
         if ($this->uids !== null && array_key_exists($msgno - 1, $this->uids)) {
