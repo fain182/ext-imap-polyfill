@@ -80,6 +80,8 @@ Establish, with evidence:
 - it is in scope for `PHILOSOPHY.md`;
 - what the extension does. If the sources do not settle it, a parity-safe test will, in CI.
 
+Once the cause is clear, and before asking or fixing anything, rename this session with `mcp__ccd_session_mgmt__set_session_title` (`session_id: "self"`; load it with ToolSearch if it is deferred, skip this if it does not exist). The title is the issue number and the problem as you now understand it, in a few words: `#58 POP3 sort ignores arrival order`, or `main: parity job cannot resolve host`. A run that stops before this point is renamed too, after why it stopped: `fix-issue: nothing ready to work`.
+
 Go on only if one fix clearly follows. Ask the maintainer (see "Asking") when:
 
 - the issue is a decision or a discussion rather than a change to make;

@@ -70,6 +70,8 @@ A new line in `CLAUDE.md` is the last resort, since nothing enforces it.
 
 Propose it only if it costs less than the defects it would have prevented, and if those matter under `PHILOSOPHY.md`: real mail or a real caller meets them, or untrusted mail can do harm with them. A refactor that only makes the code nicer does not qualify. Keep the two strongest groups at most.
 
+Now that the outcome is known, rename this session with `mcp__ccd_session_mgmt__set_session_title` (`session_id: "self"`; load it with ToolSearch if it is deferred, skip this if it does not exist). The title is the cause or causes found, in a few words: `Review: whitespace splits where c-client parses`, or `Review: no shared cause since 2026-11-01`.
+
 ## 5. Open the issues
 
 One issue per group, brief and without hard-wrapped lines:
