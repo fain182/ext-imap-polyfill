@@ -2,6 +2,7 @@
 
 namespace ImapPolyfill\Connection\Pop3;
 
+use ImapPolyfill\Connection\CommandFailedException;
 use ImapPolyfill\Connection\ConnectionBackend;
 use ImapPolyfill\Connection\FolderState;
 use ImapPolyfill\Connection\ListedFolder;
@@ -604,7 +605,7 @@ final class Pop3Backend implements ConnectionBackend
     private function rawMessage(int $uid): RawMessage
     {
         if ($this->lastRetr === null || $this->lastRetrUid !== $uid) {
-            $this->lastRetr = new RawMessage($this->protocol->retr($uid));
+            $this->lastRetr = new RawMessage($this->refusable(fn (): string => $this->protocol->retr($uid)));
             $this->lastRetrUid = $uid;
             $this->headerCache[$uid] ??= new RawMessage($this->lastRetr->getHeaderBlock());
             $this->retrSizes[$uid] = strlen($this->lastRetr->getRaw());
@@ -623,13 +624,32 @@ final class Pop3Backend implements ConnectionBackend
     {
         if (!isset($this->headerCache[$uid])) {
             if ($this->answersTop()) {
-                $this->headerCache[$uid] = new RawMessage($this->protocol->top($uid, 0));
+                $this->headerCache[$uid] = new RawMessage($this->refusable(fn (): string => $this->protocol->top($uid, 0)));
             } else {
                 $this->rawMessage($uid);
             }
         }
 
         return $this->headerCache[$uid];
+    }
+
+    /**
+     * A message the server will not hand over is an empty one, and nothing
+     * is logged: pop3_send() never calls mm_log(), pop3_header() answers ""
+     * and mail_fetch_structure() builds an empty envelope from it, so the
+     * messages around it are still listed. pop3_cache() goes on to mark
+     * the message deleted, which is not ported: an expunge would then
+     * destroy what the server only failed to send.
+     *
+     * @param \Closure(): string $read
+     */
+    private function refusable(\Closure $read): string
+    {
+        try {
+            return $read();
+        } catch (CommandFailedException) {
+            return '';
+        }
     }
 
     /** /loser trusts no TOP, and reads no CAPA to find one. */
@@ -675,7 +695,17 @@ final class Pop3Backend implements ConnectionBackend
      */
     private function listedSizes(): array
     {
-        return $this->listedSizes ??= !$this->loser && $this->capabilities() !== null ? $this->protocol->list() : [];
+        if ($this->listedSizes === null) {
+            try {
+                $this->listedSizes = !$this->loser && $this->capabilities() !== null ? $this->protocol->list() : [];
+            } catch (CommandFailedException) {
+                // pop3_open() goes without the sizes of a server that
+                // refuses LIST.
+                $this->listedSizes = [];
+            }
+        }
+
+        return $this->listedSizes;
     }
 
     /**
