@@ -276,6 +276,10 @@ final class MimeText
      * c-client; mbstring's polyfill has no such mapping. Hangul syllables and
      * the enclosed letters above U+1F100 are not in c-client's table.
      *
+     * Each character is decomposed on its own, as c-client does. Given a run
+     * of combining marks, Normalizer would also sort them, in a time that
+     * grows with the square of the run, and mail is untrusted.
+     *
      * @return string|null null for bytes that are not UTF-8
      */
     public static function canonicalize(string $utf8): ?string
@@ -286,10 +290,13 @@ final class MimeText
 
         $upper = mb_convert_case($utf8, \defined('MB_CASE_UPPER_SIMPLE') ? \MB_CASE_UPPER_SIMPLE : \MB_CASE_UPPER, 'UTF-8');
 
+        $decomposed = [];
+
         return preg_replace_callback(
-            '/[^\x00-\x7F\x{AC00}-\x{D7A3}\x{1F100}-\x{1F2FF}]++/u',
-            static fn (array $matches): string => \Normalizer::normalize($matches[0], \Normalizer::FORM_KD)
-                ?: throw new \LogicException('Valid UTF-8 did not decompose'),
+            '/[^\x00-\x7F\x{AC00}-\x{D7A3}\x{1F100}-\x{1F2FF}]/u',
+            static function (array $matches) use (&$decomposed): string {
+                return $decomposed[$matches[0]] ??= (string) \Normalizer::normalize($matches[0], \Normalizer::FORM_KD);
+            },
             $upper,
         ) ?? throw new \LogicException('Valid UTF-8 did not match: '.preg_last_error_msg());
     }

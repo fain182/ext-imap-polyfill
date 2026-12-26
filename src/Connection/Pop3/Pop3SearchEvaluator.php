@@ -20,6 +20,9 @@ use ImapPolyfill\Mime\MimeText;
  */
 final class Pop3SearchEvaluator
 {
+    /** How many bytes of a text contains() holds in canonical form at a time. */
+    private const CHUNK = 65536;
+
     /**
      * @param \Closure(): RawMessage $header the message's header, asked for
      *                                     only by the criteria that read it,
@@ -184,15 +187,42 @@ final class Pop3SearchEvaluator
     /**
      * Bytes that are not UTF-8 have no canonical form: where either side
      * holds some, only the ASCII letters lose their case.
+     *
+     * The canonical form can be eleven times as long as the text, so a body
+     * is read a chunk at a time, keeping enough of the one before to find a
+     * term that starts there.
      */
     private static function contains(string $haystack, string $needle): bool
     {
-        $canonicalHaystack = MimeText::canonicalize($haystack);
         $canonicalNeedle = MimeText::canonicalize($needle);
 
-        return $canonicalHaystack !== null && $canonicalNeedle !== null
-            ? str_contains($canonicalHaystack, $canonicalNeedle)
-            : str_contains(strtoupper($haystack), strtoupper($needle));
+        if ($canonicalNeedle === null || !mb_check_encoding($haystack, 'UTF-8')) {
+            return str_contains(strtoupper($haystack), strtoupper($needle));
+        }
+
+        $size = strlen($haystack);
+        $overlap = strlen($canonicalNeedle) - 1;
+        $window = '';
+        $start = 0;
+
+        do {
+            $end = min($start + self::CHUNK, $size);
+            // A chunk ends between two characters, not on a continuation byte.
+            while ($end < $size && (ord($haystack[$end]) & 0xC0) === 0x80) {
+                ++$end;
+            }
+
+            $window = ($overlap > 0 ? substr($window, -$overlap) : '')
+                .MimeText::canonicalize(substr($haystack, $start, $end - $start));
+
+            if (str_contains($window, $canonicalNeedle)) {
+                return true;
+            }
+
+            $start = $end;
+        } while ($start < $size);
+
+        return false;
     }
 
     /**
