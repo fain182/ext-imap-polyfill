@@ -34,6 +34,10 @@ final class MimeText
      * The Korean names are here for a second reason: iconv has never heard
      * of "KS_C_5601-1987", which is what Outlook writes.
      *
+     * UTF-16 is big-endian to utf8_text_utf16(), which gives a byte order
+     * mark no meaning; a converter asked for "UTF-16" would follow the mark,
+     * or without one the order of the machine or of its own default.
+     *
      * @var array<string, array{string, string|null}>
      */
     private const SUPERSETS = [
@@ -57,6 +61,7 @@ final class MimeText
         'EUC-JP' => ['eucJP-win', 'EUC-JP-MS'],
         'ISO-2022-JP' => ['CP50220', null],
         'ISO-2022-JP-1' => ['CP50220', 'ISO-2022-JP'],
+        'UTF-16' => ['UTF-16BE', 'UTF-16BE'],
     ];
 
     private const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

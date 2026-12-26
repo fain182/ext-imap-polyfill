@@ -239,7 +239,7 @@ final class PureFunctionsTest extends TestCase
     }
 
     /**
-     * Chinese only: for these the extension's decomposed answer and this
+     * Chinese and ASCII only: for these the extension's decomposed answer and this
      * package's precomposed one are the same bytes.
      *
      * @return array<string, array{string, string}>
@@ -253,6 +253,11 @@ final class PureFunctionsTest extends TestCase
             // that character is lost, not the word.
             'gbk cut inside a character' => ['=?gbk?B?xOO6w8Q=?=', "你好\u{FFFD}"],
             'big5 cut inside a character' => ['=?big5?B?p0Gmbqc=?=', "你好\u{FFFD}"],
+            // Big-endian whatever the machine, and whatever a byte order mark
+            // says: the mark is decoded as one more character.
+            'utf-16' => ['=?utf-16?B?AGEAYtg93gA=?=', 'ab😀'],
+            'utf-16 with a big-endian mark' => ['=?utf-16?B?/v8AYQBi?=', "\u{FEFF}ab"],
+            'utf-16 with a little-endian mark' => ['=?utf-16?B?//5hAGIA?=', "\u{FFFE}愀戀"],
         ];
     }
 

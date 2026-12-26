@@ -30,7 +30,7 @@ final class HeadersLine
         $from = $envelope->from()?->fetchFrom(self::FROM_WIDTH) ?? str_repeat(' ', self::FROM_WIDTH);
 
         return self::flagChars($flags)
-            .sprintf('%4d)', $msgno)
+            .self::msgnoField($msgno)
             .self::dateField($internalDate)
             .' '.$from
             .' '.self::userFlagsField($flags, $registeredUserFlags)
@@ -52,6 +52,15 @@ final class HeadersLine
         $custom = array_values(array_intersect($registeredUserFlags, $flags));
 
         return $custom === [] ? '' : '{'.implode(' ', $custom).'} ';
+    }
+
+    /**
+     * The date is written at a fixed offset, over whatever the number left
+     * there: from 10000 on the parenthesis goes, then the last digits.
+     */
+    private static function msgnoField(int $msgno): string
+    {
+        return substr(sprintf('%4d)', $msgno), 0, 5);
     }
 
     /** The day and month of the internal date, c-client's padding included. */
