@@ -386,16 +386,21 @@ final class Pop3Backend implements ConnectionBackend
     }
 
     /**
-     * A read that did not ask to peek: pop3_text() sets elt->seen when it
-     * hands out the text, which every section but the message's own header
-     * is cut from. The flag lasts the session, POP3 having nowhere to keep
-     * it.
+     * A read that did not ask to peek marks the message seen, for the
+     * session, POP3 having nowhere to keep a flag. mail_fetch_message(),
+     * mail_fetch_body() and mail_fetch_mime() call markseen() once they
+     * have a part to answer for, an empty one included; a section that
+     * names no part is answered "" before they get there, and the
+     * message's own header is not a read of the message.
      */
     private function fetchSectionAndSee(string $item, int $uid): string
     {
         $text = $this->fetchSection($item, $uid);
+        $section = substr($item, strlen('BODY['), -1);
+        $part = str_ends_with($section, '.MIME') ? substr($section, 0, -5) : $section;
 
-        if ($item !== 'BODY[HEADER]' && !(str_ends_with($item, '.MIME]') && $text === '')
+        if ($section !== 'HEADER'
+            && ($section === '' || $section === 'TEXT' || $this->structure($uid)->section($part) !== null)
             && !in_array('\\Seen', $this->flags[$uid] ?? [], true)) {
             $this->flags[$uid][] = '\\Seen';
         }
