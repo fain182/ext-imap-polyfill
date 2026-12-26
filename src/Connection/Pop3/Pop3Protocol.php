@@ -23,8 +23,9 @@ final class Pop3Protocol
     private bool $upgraded = false;
 
     /**
-     * @param resource $stream a socket already connected to the server, whose
-     *                         greeting has not been read yet
+     * @param resource|null $stream a socket already connected to the server,
+     *                              whose greeting has not been read yet; null
+     *                              once closed
      */
     public function __construct(private $stream)
     {
@@ -108,12 +109,26 @@ final class Pop3Protocol
      * The method is the IMAP side's, so a spec gets the same TLS versions
      * whichever protocol it names; ANY_CLIENT is that set plus SSLv2 and
      * SSLv3.
+     *
+     * What was read off the socket and not yet handed out is dropped first.
+     * Bytes that arrived in the clear behind the answer to STLS would
+     * otherwise be served after the handshake as if the encrypted server
+     * had sent them; c-client never sees them, because OpenSSL reads the
+     * descriptor itself (ssl_unix.c, BIO_new_socket) and the cleartext
+     * buffer is left behind.
      */
     private function startTls(): void
     {
         $this->command('STLS');
 
-        $crypto = Diagnostics::discard(fn () => stream_socket_enable_crypto($this->stream, true, STREAM_CRYPTO_METHOD_TLS_CLIENT));
+        $stream = $this->stream();
+        $buffered = stream_get_meta_data($stream)['unread_bytes'];
+
+        if ($buffered > 0) {
+            fread($stream, $buffered);
+        }
+
+        $crypto = Diagnostics::discard(static fn () => stream_socket_enable_crypto($stream, true, STREAM_CRYPTO_METHOD_TLS_CLIENT));
 
         if ($crypto !== true) {
             throw new \RuntimeException('Unable to negotiate TLS with this server');
@@ -290,7 +305,7 @@ final class Pop3Protocol
         try {
             $this->command('QUIT');
         } finally {
-            fclose($this->stream);
+            $this->close();
         }
     }
 
@@ -337,19 +352,23 @@ final class Pop3Protocol
      * One line of message data, without its CRLF. Only CRLF ends a line, as
      * in c-client's tcp_getline(): a bare LF is data, and netmsg_slurp()
      * keeps it inside the line it writes back, so the message's sizes and
-     * offsets count it as one byte, not two.
+     * offsets count it as one byte, not two. A line cut short is dropped, as
+     * tcp_getline() drops it: the message then ends at the line before.
      */
     private function readDataLine(): ?string
     {
+        $stream = $this->stream();
         $line = '';
-        while (($chunk = fgets($this->stream)) !== false) {
+        while (($chunk = fgets($stream)) !== false) {
             $line .= $chunk;
             if (str_ends_with($line, "\r\n")) {
                 return substr($line, 0, -2);
             }
         }
 
-        return $line === '' ? null : $line;
+        $this->close();
+
+        return null;
     }
 
     /** The only place this class writes a line, so the rule holds for the next command too. */
@@ -357,7 +376,7 @@ final class Pop3Protocol
     {
         CommandArgument::assertOneCommand($line);
 
-        fwrite($this->stream, $line."\r\n");
+        fwrite($this->stream(), $line."\r\n");
     }
 
     private function readSingleLine(): string
@@ -383,18 +402,44 @@ final class Pop3Protocol
      */
     private function readStatusLine(): string
     {
-        $line = fgets($this->stream, self::MAX_STATUS_LINE + 1);
+        $line = fgets($this->stream(), self::MAX_STATUS_LINE + 1);
 
         if ($line === false) {
+            $this->close();
+
             throw new \RuntimeException('POP3 connection closed unexpectedly');
         }
 
         if (!str_ends_with($line, "\n")) {
+            $this->close();
+
             throw new \RuntimeException(strlen($line) === self::MAX_STATUS_LINE
                 ? 'POP3 status line too long'
                 : 'POP3 connection closed unexpectedly');
         }
 
         return rtrim($line, "\r\n");
+    }
+
+    /**
+     * The stream does not outlive a read that failed, a timeout included, as
+     * in c-client's tcp_abort(): what the server sends after one is the rest
+     * of an answer nobody is reading any more, and the next command would
+     * take it for its own. netmsg_slurp() keeps the lines it had, which is
+     * why a message cut short is still returned.
+     *
+     * @return resource
+     */
+    private function stream()
+    {
+        return $this->stream ?? throw new \RuntimeException('POP3 connection broken in command');
+    }
+
+    private function close(): void
+    {
+        if ($this->stream !== null) {
+            fclose($this->stream);
+            $this->stream = null;
+        }
     }
 }

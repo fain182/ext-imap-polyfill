@@ -242,10 +242,16 @@ final class Session
             : $this->connection->expungeOnClose();
 
         if ($shouldExpunge) {
-            $this->connection->backend()->expunge();
+            try {
+                $this->connection->backend()->expunge();
+            } catch (\RuntimeException) {
+                // imap_close() and pop3_close() look at the answer to
+                // neither the expunge nor the goodbye, and log nothing:
+                // the caller is done with the stream either way.
+            }
         }
 
-        $this->connection->backend()->disconnect();
+        $this->connection->disconnect();
         $this->connection->close();
 
         return true;

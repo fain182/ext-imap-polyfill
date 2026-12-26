@@ -2,7 +2,9 @@
 
 namespace ImapPolyfill\Tests\Unit;
 
+use ImapPolyfill\Connection\CommandFailedException;
 use ImapPolyfill\Connection\Pop3\Pop3Protocol;
+use ImapPolyfill\Tests\Support\StartTlsServer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -119,5 +121,78 @@ class Pop3ProtocolTest extends TestCase
 
         $this->assertSame(range(1, 65), array_keys($answers));
         $this->assertSame(implode('', array_map(static fn (int $n): string => "TOP {$n} 0\r\n", range(1, 65))), $this->serverSaw());
+    }
+
+    /**
+     * netmsg_slurp() returns the lines it had, and tcp_abort() has closed
+     * the socket by then: the rest of the message, arriving late, must not
+     * be read as the answer to the next command.
+     */
+    public function test_a_read_that_timed_out_closes_the_stream(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        $this->assertIsArray($pair);
+        [$client, $server] = $pair;
+        stream_set_timeout($client, 0, 200000);
+        $protocol = new Pop3Protocol($client);
+
+        fwrite($server, "+OK message follows\r\nfirst line\r\n");
+
+        $this->assertSame("first line\r\n", $protocol->retr(1));
+
+        $this->expectExceptionMessage('POP3 connection broken in command');
+        $protocol->retr(2);
+    }
+
+    public function test_a_message_cut_short_inside_a_line_ends_at_the_line_before(): void
+    {
+        fwrite($this->server, "+OK message follows\r\nfirst line\r\nsecond li");
+        stream_socket_shutdown($this->server, STREAM_SHUT_WR);
+
+        $this->assertSame("first line\r\n", $this->protocol->retr(1));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function unfinishedStatusLines(): iterable
+    {
+        yield 'cut short by a timeout' => ['+OK', 'POP3 connection closed unexpectedly'];
+        yield 'longer than any status line' => ['+OK '.str_repeat('x', 9000)."\r\n", 'POP3 status line too long'];
+    }
+
+    #[DataProvider('unfinishedStatusLines')]
+    public function test_a_status_line_left_unfinished_closes_the_stream(string $answer, string $complaint): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        $this->assertIsArray($pair);
+        [$client, $server] = $pair;
+        stream_set_timeout($client, 0, 200000);
+        $protocol = new Pop3Protocol($client);
+        fwrite($server, $answer);
+
+        try {
+            $protocol->noop();
+            $this->fail('The line never ended.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame($complaint, $e->getMessage());
+        }
+
+        $this->expectExceptionMessage('POP3 connection broken in command');
+        $protocol->noop();
+    }
+
+    public function test_cleartext_behind_the_stls_answer_is_not_read_after_the_handshake(): void
+    {
+        $server = new StartTlsServer(
+            "+OK ready\r\n+OK\r\nSTLS\r\n.\r\n+OK Begin TLS\r\n+OK injected user\r\n+OK injected pass\r\n",
+            "-ERR from the server\r\n",
+            "CAPA\r\nSTLS\r\n",
+        );
+        $protocol = Pop3Protocol::dial('127.0.0.1', $server->port, 'starttls', false, false, 5.0);
+
+        $this->expectException(CommandFailedException::class);
+        $this->expectExceptionMessage('from the server');
+        $protocol->login('alice', 's3cret');
     }
 }

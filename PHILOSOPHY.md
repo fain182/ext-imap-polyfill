@@ -17,6 +17,18 @@ divergence that shows only on such input is not worth a port, a test or a
 README row. When in doubt, ask whether a mail client or mailing list in use
 today produces it.
 
+## Whom to distrust
+
+Anyone can send a message, so mail is untrusted: whatever it holds, it must
+not crash the process, exhaust it, or be taken for the server's own answers.
+Here how often it is seen does not matter.
+
+The server is trusted: the caller chose it and gave it a password. Defending
+against one that lies on purpose is out of scope. Networks do fail, though,
+and an honest server may hang up, stall or answer late: a call must never
+return data that belongs to another one. With TLS, nothing sent in the clear
+may pass for the encrypted server's word.
+
 ## Identical, and checked by `make parity`
 
 - Return values, error paths included: `false`, `[]`, `0`, or `true` always,

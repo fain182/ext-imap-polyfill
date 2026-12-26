@@ -118,9 +118,22 @@ final class SocketTransport implements Transport
         }
     }
 
+    /**
+     * What was read off the socket and not yet handed out is dropped first.
+     * Bytes that arrived in the clear behind the answer to STARTTLS would
+     * otherwise be served after the handshake as if the encrypted server
+     * had sent them; c-client never sees them, because OpenSSL reads the
+     * descriptor itself (ssl_unix.c, BIO_new_socket) and the cleartext
+     * buffer is left behind.
+     */
     public function encrypt(): bool
     {
         $stream = $this->stream();
+        $buffered = stream_get_meta_data($stream)['unread_bytes'];
+
+        if ($buffered > 0) {
+            fread($stream, $buffered);
+        }
 
         return Diagnostics::discard(
             static fn () => stream_socket_enable_crypto($stream, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)
@@ -146,9 +159,18 @@ final class SocketTransport implements Transport
         return $this->stream ?? throw new ConnectionClosedException('Connection is closed');
     }
 
+    /**
+     * The stream does not outlive a read or write that failed, a timeout
+     * included, as in c-client's tcp_abort(): what the server sends after
+     * one is the rest of an answer nobody is reading any more, and the next
+     * command would take it for its own.
+     */
     private function interrupted(): \RuntimeException
     {
-        return stream_get_meta_data($this->stream())['timed_out']
+        $timedOut = stream_get_meta_data($this->stream())['timed_out'];
+        $this->close();
+
+        return $timedOut
             ? new \RuntimeException('Stream timed out, no response')
             : new ConnectionClosedException('Server closed the connection (EOF)');
     }
