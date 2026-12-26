@@ -65,7 +65,7 @@ final class Connection
         string $mailboxPrefix,
         string $user,
         bool $readOnly = false,
-        string $password = '',
+        #[\SensitiveParameter] string $password = '',
         bool $anonymous = false,
     ): self {
         self::$opening = true;
@@ -89,7 +89,7 @@ final class Connection
          * again through mm_login(), and php_imap answers from the ones
          * imap_open() stored for the request.
          */
-        private string $password = '',
+        #[\SensitiveParameter] private string $password = '',
         /**
          * Mirrors c-client's stream->anonymous: an anonymous session has no
          * user name to report, and says so in place of one.
@@ -108,6 +108,37 @@ final class Connection
     public function user(): string
     {
         return $this->user;
+    }
+
+    /**
+     * The extension's object is opaque: it has no properties to print, and
+     * can be neither cloned (clone_obj is NULL) nor serialized
+     * (ZEND_ACC_NOT_SERIALIZABLE). This one has properties, the password
+     * among them, so each of the three is answered by hand, in the engine's
+     * words.
+     *
+     * @return array{}
+     */
+    public function __debugInfo(): array
+    {
+        return [];
+    }
+
+    public function __clone()
+    {
+        throw new \Error('Trying to clone an uncloneable object of class IMAP\Connection');
+    }
+
+    /** @return never */
+    public function __serialize(): array
+    {
+        throw new \Exception("Serialization of 'IMAP\\Connection' is not allowed");
+    }
+
+    /** @param array<mixed> $data */
+    public function __unserialize(array $data): void
+    {
+        throw new \Exception("Unserialization of 'IMAP\\Connection' is not allowed");
     }
 
     public function isAnonymous(): bool

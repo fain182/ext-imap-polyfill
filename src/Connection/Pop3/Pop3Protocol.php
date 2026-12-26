@@ -179,7 +179,7 @@ final class Pop3Protocol
         return $capabilities;
     }
 
-    public function login(string $user, string $password): void
+    public function login(string $user, #[\SensitiveParameter] string $password): void
     {
         $this->command('USER '.$user);
         $this->command('PASS '.$password);
@@ -309,7 +309,7 @@ final class Pop3Protocol
         }
     }
 
-    private function command(string $line): string
+    private function command(#[\SensitiveParameter] string $line): string
     {
         $this->writeLine($line);
 
@@ -372,7 +372,7 @@ final class Pop3Protocol
     }
 
     /** The only place this class writes a line, so the rule holds for the next command too. */
-    private function writeLine(string $line): void
+    private function writeLine(#[\SensitiveParameter] string $line): void
     {
         CommandArgument::assertOneCommand($line);
 

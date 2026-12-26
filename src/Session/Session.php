@@ -44,7 +44,7 @@ final class Session
     /**
      * @param array<array-key, mixed> $options
      */
-    public static function open(string $mailbox, string $user, string $password, int $flags, int $retries, array $options = []): \IMAP\Connection|false
+    public static function open(string $mailbox, string $user, #[\SensitiveParameter] string $password, int $flags, int $retries, array $options = []): \IMAP\Connection|false
     {
         if ($flags && ($flags & ~(OP_READONLY | OP_ANONYMOUS | OP_HALFOPEN | CL_EXPUNGE | OP_DEBUG
                 | OP_SHORTCACHE | OP_SILENT | OP_PROTOTYPE | OP_SECURE)) !== 0) {

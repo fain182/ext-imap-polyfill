@@ -13,7 +13,7 @@ final class CommandArgument
     /** CR and LF end the line; NUL ends the string a C server reads it into. */
     private const TERMINATORS = "\r\n\0";
 
-    public static function assertOneCommand(string $argument): void
+    public static function assertOneCommand(#[\SensitiveParameter] string $argument): void
     {
         if (strpbrk($argument, self::TERMINATORS) !== false) {
             throw new \RuntimeException('Command argument contains a line break');
