@@ -23,6 +23,42 @@ final class MimeText
         'UNICODE-1-1-UTF-7', 'UCS-2', 'UCS-4', 'UTF-16',
     ];
 
+    /**
+     * The charset a c-client name is really converted from, as mbstring
+     * calls it and as iconv does (null where iconv has no such set, and the
+     * name itself is the best it can do).
+     *
+     * Mail labelled GB2312 is GBK, EUC-KR is Windows-949, and the Japanese
+     * labels carry the NEC and Microsoft rows; c-client's tables cover
+     * those, where the strict set of the same name drops the character.
+     * The Korean names are here for a second reason: iconv has never heard
+     * of "KS_C_5601-1987", which is what Outlook writes.
+     *
+     * @var array<string, array{string, string|null}>
+     */
+    private const SUPERSETS = [
+        'GB2312' => ['CP936', 'CP936'],
+        'GBK' => ['CP936', 'CP936'],
+        'CN-GB' => ['CP936', 'CP936'],
+        'BIG5' => ['BIG-5', null],
+        'CN-BIG5' => ['BIG-5', null],
+        'BIG-5' => ['BIG-5', null],
+        'EUC-KR' => ['UHC', 'CP949'],
+        'KSC5601' => ['UHC', 'CP949'],
+        'KSC_5601' => ['UHC', 'CP949'],
+        'KS_C_5601-1987' => ['UHC', 'CP949'],
+        'KS_C_5601-1989' => ['UHC', 'CP949'],
+        'KS_C_5601-1992' => ['UHC', 'CP949'],
+        'KS_C_5601-1997' => ['UHC', 'CP949'],
+        'WINDOWS-949' => ['UHC', 'CP949'],
+        'X-WINDOWS-949' => ['UHC', 'CP949'],
+        'SHIFT_JIS' => ['SJIS-win', 'CP932'],
+        'SHIFT-JIS' => ['SJIS-win', 'CP932'],
+        'EUC-JP' => ['eucJP-win', 'EUC-JP-MS'],
+        'ISO-2022-JP' => ['CP50220', null],
+        'ISO-2022-JP-1' => ['CP50220', 'ISO-2022-JP'],
+    ];
+
     private const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
     /** The bytes rfc822_base64()'s table marks WSP — note that \v is not one. */
@@ -241,7 +277,24 @@ final class MimeText
             return $bytes;
         }
 
-        $converted = Diagnostics::discard(static fn () => iconv($charset, 'UTF-8//IGNORE', $bytes));
+        [$multibyte, $iconv] = self::SUPERSETS[strtoupper($charset)] ?? [null, $charset];
+
+        // mbstring where the extension is there: its tables are its own, so
+        // the answer does not depend on which libc iconv was built on, and
+        // a character cut off at the end of a word becomes U+FFFD, as in
+        // utf8_text_dbyte(), where iconv gives up on the whole word.
+        if ($multibyte !== null && extension_loaded('mbstring')) {
+            $substitute = mb_substitute_character();
+            mb_substitute_character(0xFFFD);
+
+            try {
+                return mb_convert_encoding($bytes, 'UTF-8', $multibyte);
+            } finally {
+                mb_substitute_character($substitute);
+            }
+        }
+
+        $converted = Diagnostics::discard(static fn () => iconv($iconv ?? $charset, 'UTF-8//IGNORE', $bytes));
 
         return $converted !== false ? $converted : $bytes;
     }
