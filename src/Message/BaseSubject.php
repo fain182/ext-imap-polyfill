@@ -16,6 +16,9 @@ use ImapPolyfill\Mime\MimeText;
 final class BaseSubject
 {
     /**
+     * @param string $text in c-client's canonical form. Threading compares it
+     *     exactly (hash_lookup() is a strcmp()), so a letter that is still
+     *     lowercase there keeps two subjects apart; sorting ignores ASCII case
      * @param bool $isReplyOrForward c-client's SORTCACHE->refwd: whether
      *     stripping found any re/fwd marker — a "(fwd)" trailer, a
      *     re/fw/fwd leader, or a "[Fwd: ...]" wrapper — independent of
@@ -29,13 +32,7 @@ final class BaseSubject
 
     public static function of(string $subject): self
     {
-        [$text, $isReplyOrForward] = self::strip($subject);
-
-        // Lowercasing isn't part of mail_strip_subject() — c-client
-        // compares base subjects case-insensitively afterwards, which
-        // grouping and ordering on the lowercased form reproduces. ASCII
-        // only: an "É" that was not in an encoded word keeps its case.
-        return new self(strtolower($text), $isReplyOrForward);
+        return new self(...self::strip($subject));
     }
 
     /**
@@ -61,7 +58,7 @@ final class BaseSubject
 
         // Step 1 starts from the decoded subject (utf8_mime2text()), so an
         // encoded "Re:" is a reply like any other.
-        $subject = MimeText::decode($subject, foldCase: true);
+        $subject = MimeText::decode($subject, canonical: true);
 
         $size = strlen($subject);
         $buffer = $subject."\0";

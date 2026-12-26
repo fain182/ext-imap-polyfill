@@ -166,11 +166,11 @@ final class MimeText
      * any conversion engine when the source charset is already UTF-8/ASCII
      * avoids that class of platform-dependent surprise entirely.
      *
-     * @param bool $foldCase the half of c-client's U8T_CANONICAL that decides
-     *     which subjects thread together: the words that were encoded lose
-     *     their case, "É" included, and the text around them does not
+     * @param bool $canonical c-client's U8T_CANONICAL, which decides which
+     *     subjects thread together: the words that were encoded go through
+     *     canonicalize(), and the text around them only loses its ASCII case
      */
-    public static function decode(string $text, bool $foldCase = false): string
+    public static function decode(string $text, bool $canonical = false): string
     {
         $failed = false;
 
@@ -196,21 +196,23 @@ final class MimeText
                 // short could have been a word. The folded form counts from
                 // the last blank rather than from the "=", which is why it
                 // asks for one byte less.
-                .'(?:[ \t]*\r?\n[ \t]+(?==\?[\s\S]{7})|[ \t]*(?==\?[\s\S]{8}))?/',
-            static function (array $matches) use (&$failed, $text, $foldCase): string {
+                .'(?:[ \t]*\r?\n[ \t]+(?==\?[\s\S]{7})|[ \t]*(?==\?[\s\S]{8}))?'
+                .($canonical ? '|[a-z]+' : '').'/',
+            static function (array $matches) use (&$failed, $text, $canonical): string {
                 if ($failed) {
                     return '';
                 }
 
-                // Too short to be a word, or too long to be read as one:
+                // Text between the words, or what looks like a word and is
+                // too short to be one, or too long to be read as one:
                 // MINENCWORD and MAXENCWORD, measured as c-client measures
                 // them — from the word's start to the end of the text, and
                 // from its start to the "?" that closes it.
                 $remaining = strlen($text) - $matches[0][1];
                 $wordLength = strlen(rtrim($matches[0][0])) - 2;
 
-                if ($remaining <= 9 || $wordLength >= 75) {
-                    return $matches[0][0];
+                if (!isset($matches['charset']) || $remaining <= 9 || $wordLength >= 75) {
+                    return $canonical ? strtoupper($matches[0][0]) : $matches[0][0];
                 }
 
                 // RFC 2231 lets a charset carry the language it was written
@@ -242,17 +244,15 @@ final class MimeText
                     ? $bytes
                     : self::toUtf8From($charset, $bytes);
 
-                // utf8_mime2text() decomposes what it decoded for
-                // compatibility, and the text between the words is left as
-                // it came. Of the decomposition only U+00A0 becoming a space
-                // is ported: it is what Outlook writes after "RE:", so it
-                // decides which subjects thread together, and trim() treats
-                // the two differently. The rest of the table is not ported.
-                $utf8 = str_replace("\u{A0}", ' ', $utf8);
+                if ($canonical) {
+                    return self::canonicalize($utf8) ?? $utf8;
+                }
 
-                // mb_strtolower() would turn every byte that is not UTF-8 into
-                // the same "?", and make one subject of two.
-                return $foldCase && mb_check_encoding($utf8, 'UTF-8') ? mb_strtolower($utf8, 'UTF-8') : $utf8;
+                // imap_utf8() decomposes what it decoded for compatibility.
+                // Only U+00A0 becoming a space is done here, as trim() treats
+                // the two differently; the rest would hand the caller other
+                // characters than the sender wrote.
+                return str_replace("\u{A0}", ' ', $utf8);
             },
             $text,
             -1,
@@ -264,6 +264,41 @@ final class MimeText
         // answers with src as it stands, throwing away the words it had
         // already converted before reaching the broken one.
         return $failed || $decoded === null ? $text : $decoded;
+    }
+
+    /**
+     * The form c-client compares text in: title case, then decomposed for
+     * compatibility, so that "Ｈｅｌｌｏ" is "HELLO" and "é" is "E" and an accent.
+     *
+     * The order is part of the answer: a character whose case shows only once
+     * it is decomposed keeps it, and mathematical bold "𝐡" is "h", not "H".
+     * The case mapping is one character to one, as "ß" is not "SS" to
+     * c-client; mbstring's polyfill has no such mapping. Hangul syllables and
+     * the enclosed letters above U+1F100 are not in c-client's table.
+     *
+     * Each character is decomposed on its own, as c-client does. Given a run
+     * of combining marks, Normalizer would also sort them, in a time that
+     * grows with the square of the run, and mail is untrusted.
+     *
+     * @return string|null null for bytes that are not UTF-8
+     */
+    public static function canonicalize(string $utf8): ?string
+    {
+        if (!mb_check_encoding($utf8, 'UTF-8')) {
+            return null;
+        }
+
+        $upper = mb_convert_case($utf8, \defined('MB_CASE_UPPER_SIMPLE') ? \MB_CASE_UPPER_SIMPLE : \MB_CASE_UPPER, 'UTF-8');
+
+        $decomposed = [];
+
+        return preg_replace_callback(
+            '/[^\x00-\x7F\x{AC00}-\x{D7A3}\x{1F100}-\x{1F2FF}]/u',
+            static function (array $matches) use (&$decomposed): string {
+                return $decomposed[$matches[0]] ??= (string) \Normalizer::normalize($matches[0], \Normalizer::FORM_KD);
+            },
+            $upper,
+        ) ?? throw new \LogicException('Valid UTF-8 did not match: '.preg_last_error_msg());
     }
 
     /**

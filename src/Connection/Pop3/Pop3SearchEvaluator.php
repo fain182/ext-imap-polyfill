@@ -20,6 +20,9 @@ use ImapPolyfill\Mime\MimeText;
  */
 final class Pop3SearchEvaluator
 {
+    /** How many bytes of a text contains() holds in canonical form at a time. */
+    private const CHUNK = 65536;
+
     /**
      * @param list<SearchCriterion> $criteria getCriteriaInSearchOrder()'s
      * @param \Closure(): RawMessage $header the message's header, asked for
@@ -224,16 +227,44 @@ final class Pop3SearchEvaluator
     }
 
     /**
-     * Uppercase, as c-client folds both sides to title case: lowercase has
-     * two forms of the Greek sigma. Bytes that are not UTF-8 are compared as
-     * they are, but for the ASCII letters: mb_strtoupper() would turn each
-     * of them into the same "?".
+     * Bytes that are not UTF-8 have no canonical form: where either side
+     * holds some, only the ASCII letters lose their case.
+     *
+     * The canonical form can be eleven times as long as the text, so a body
+     * is read a chunk at a time, keeping enough of the one before to find a
+     * term that starts there.
      */
     private static function contains(string $haystack, string $needle): bool
     {
-        return mb_check_encoding($haystack, 'UTF-8') && mb_check_encoding($needle, 'UTF-8')
-            ? str_contains(mb_strtoupper($haystack, 'UTF-8'), mb_strtoupper($needle, 'UTF-8'))
-            : str_contains(strtoupper($haystack), strtoupper($needle));
+        $canonicalNeedle = MimeText::canonicalize($needle);
+
+        if ($canonicalNeedle === null || !mb_check_encoding($haystack, 'UTF-8')) {
+            return str_contains(strtoupper($haystack), strtoupper($needle));
+        }
+
+        $size = strlen($haystack);
+        $overlap = strlen($canonicalNeedle) - 1;
+        $window = '';
+        $start = 0;
+
+        do {
+            $end = min($start + self::CHUNK, $size);
+            // A chunk ends between two characters, not on a continuation byte.
+            while ($end < $size && (ord($haystack[$end]) & 0xC0) === 0x80) {
+                ++$end;
+            }
+
+            $window = ($overlap > 0 ? substr($window, -$overlap) : '')
+                .MimeText::canonicalize(substr($haystack, $start, $end - $start));
+
+            if (str_contains($window, $canonicalNeedle)) {
+                return true;
+            }
+
+            $start = $end;
+        } while ($start < $size);
+
+        return false;
     }
 
     /**

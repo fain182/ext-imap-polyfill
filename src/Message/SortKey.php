@@ -37,6 +37,12 @@ final class SortKey
         return $address === null ? '' : strtolower((string) $address->mailbox);
     }
 
+    /** compare_cstring() ignores ASCII case; what stands between "Z" and "a" sorts before the letters. */
+    public static function subject(Envelope $envelope): string
+    {
+        return strtolower(BaseSubject::of($envelope->subject ?? '')->text);
+    }
+
     /**
      * The RFC 5256 sort-key name a criterion becomes on the wire, for servers
      * that advertise the SORT capability.
