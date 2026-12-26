@@ -7,14 +7,22 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * POP3 message reading, flags/delete, search, and structure. Greenmail's
- * POP3 service only ever exposes a single shared INBOX (see
- * Pop3OpenTest::currentCount() for why assertions use relative counts/UIDs
- * rather than absolute msgnos where the shared fixture matters).
+ * POP3 message reading, flags/delete, search, and structure. POP3 only has
+ * the INBOX, so a test cannot take a folder of its own: it takes the INBOX
+ * emptied. Assertions still count from what is there, as the INBOX of a
+ * remote server is left alone.
  */
 final class Pop3MailboxTest extends GreenmailTestCase
 {
     use CapturesWarnings;
+
+    protected function setUp(): void
+    {
+        // Only a fixture's INBOX: the suite can be pointed at a real mailbox.
+        if (in_array(self::host(), ['127.0.0.1', 'localhost', 'greenmail'], true)) {
+            self::seedClient()->emptyFolder('INBOX');
+        }
+    }
 
     public function test_headerinfo_body_and_fetchbody(): void
     {
@@ -60,8 +68,7 @@ final class Pop3MailboxTest extends GreenmailTestCase
      * 5256 base subjects: "Re: Zulu" sorts on "zulu" and lands ahead of
      * "Zulus". This is the only place the local sort still runs against a
      * live server — over IMAP it is the server's job (ImapSortTest).
-     * Asserted on the two seeded messages only: GreenMail's POP3 INBOX is
-     * shared by every test in this class.
+     * Asserted on the two seeded messages only.
      */
     public function test_sort_orders_locally_when_the_protocol_has_no_sort(): void
     {
@@ -458,6 +465,7 @@ final class Pop3MailboxTest extends GreenmailTestCase
 
     public function test_search_refuses_a_charset_c_client_does_not_know(): void
     {
+        self::seedClient()->getFolder('INBOX')->appendMessage("Subject: Pop3 Charset\r\n\r\nBody");
         $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
         imap_errors();
 
@@ -936,6 +944,7 @@ final class Pop3MailboxTest extends GreenmailTestCase
 
     public function test_mail_copy_and_move_fail(): void
     {
+        self::seedClient()->getFolder('INBOX')->appendMessage("Subject: Pop3 Copy\r\n\r\nBody");
         $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
 
         $this->assertFalse(imap_mail_copy($connection, '1', 'INBOX.Other'));

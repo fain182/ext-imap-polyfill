@@ -48,6 +48,17 @@ final class SeedClient
     }
 
     /**
+     * UID STORE, because a message set naming "*" is one a server may refuse
+     * in an empty folder, while a uid set matching nothing is legal.
+     */
+    public function emptyFolder(string $name): void
+    {
+        $this->openFolder($name);
+        $this->command('UID', ['STORE', '1:*', '+FLAGS.SILENT', '(\\Deleted)']);
+        $this->expunge();
+    }
+
+    /**
      * Uses up the folder's next uid, so the messages appended afterwards
      * have uid = msgno + 1.
      */
