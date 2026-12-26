@@ -132,7 +132,7 @@ class Pop3BackendWireTest extends TestCase
         ]);
         $this->backend->selectOrExamineFolder('INBOX', false);
 
-        $this->assertSame([1 => "Subject: a\r\n"], $this->backend->fetch(['RFC822.HEADER'], [1], null, UidMode::Msgno));
+        $this->assertSame([1 => "Subject: a\r\n\r\n"], $this->backend->fetch(['RFC822.HEADER'], [1], null, UidMode::Msgno));
         $this->assertSame([], $this->backend->search(SearchProgram::parse('SUBJECT b'), UidMode::Msgno));
         $this->assertSame("STAT\r\nCAPA\r\nTOP 1 0\r\n", $this->serverSaw());
     }
@@ -146,7 +146,7 @@ class Pop3BackendWireTest extends TestCase
         ]);
         $this->backend->selectOrExamineFolder('INBOX', false);
 
-        $this->assertSame([1 => "Subject: a\r\n"], $this->backend->fetch(['RFC822.HEADER'], [1], null, UidMode::Msgno));
+        $this->assertSame([1 => "Subject: a\r\n\r\n"], $this->backend->fetch(['RFC822.HEADER'], [1], null, UidMode::Msgno));
         $this->assertSame("STAT\r\nCAPA\r\nRETR 1\r\n", $this->serverSaw());
     }
 
@@ -163,13 +163,13 @@ class Pop3BackendWireTest extends TestCase
         $this->backend->selectOrExamineFolder('INBOX', false);
 
         $this->assertSame(
-            [1 => "Subject: a\r\n", 2 => "Subject: b\r\n"],
+            [1 => "Subject: a\r\n\r\n", 2 => "Subject: b\r\n\r\n"],
             $this->backend->fetch(['RFC822.HEADER'], [1, 2], null, UidMode::Msgno),
         );
         $this->assertSame([2 => "Longer body\r\n"], $this->backend->fetch(['BODY.PEEK[TEXT]'], [2], null, UidMode::Msgno));
         $this->assertSame([1 => "Body\r\n"], $this->backend->fetch(['BODY.PEEK[TEXT]'], [1], null, UidMode::Msgno));
         $this->assertSame(
-            [1 => ['RFC822.SIZE' => '20', 'RFC822.HEADER' => "Subject: a\r\n"], 2 => ['RFC822.SIZE' => '27', 'RFC822.HEADER' => "Subject: b\r\n"]],
+            [1 => ['RFC822.SIZE' => '20', 'RFC822.HEADER' => "Subject: a\r\n\r\n"], 2 => ['RFC822.SIZE' => '27', 'RFC822.HEADER' => "Subject: b\r\n\r\n"]],
             $this->backend->fetch(['RFC822.SIZE', 'RFC822.HEADER'], [1, 2], null, UidMode::Msgno),
         );
         $this->assertSame("STAT\r\nCAPA\r\nRETR 1\r\nRETR 2\r\nRETR 1\r\n", $this->serverSaw());
@@ -298,7 +298,7 @@ class Pop3BackendWireTest extends TestCase
         $backend->selectOrExamineFolder('INBOX', false);
 
         $this->assertSame(
-            [1 => ['RFC822.SIZE' => '20', 'RFC822.HEADER' => "Subject: a\r\n"]],
+            [1 => ['RFC822.SIZE' => '20', 'RFC822.HEADER' => "Subject: a\r\n\r\n"]],
             $backend->fetch(['RFC822.SIZE', 'RFC822.HEADER'], [1], null, UidMode::Msgno),
         );
         $this->assertSame("STAT\r\nRETR 1\r\n", $this->serverSaw());
@@ -315,7 +315,7 @@ class Pop3BackendWireTest extends TestCase
         $this->backend->selectOrExamineFolder('INBOX', false);
 
         $this->assertSame(
-            [1 => "Subject: a\r\n", 2 => "Subject: b\r\n"],
+            [1 => "Subject: a\r\n\r\n", 2 => "Subject: b\r\n\r\n"],
             $this->backend->fetch(['RFC822.HEADER'], [1, 2], null, UidMode::Msgno),
         );
         $this->assertSame("STAT\r\nCAPA\r\nTOP 1 0\r\nTOP 2 0\r\n", $this->serverSaw());
@@ -363,7 +363,7 @@ class Pop3BackendWireTest extends TestCase
         $this->backend->selectOrExamineFolder('INBOX', false);
 
         $this->assertSame(
-            [1 => "Subject: a\r\n", 2 => "Subject: b\r\n"],
+            [1 => "Subject: a\r\n\r\n", 2 => "Subject: b\r\n\r\n"],
             $this->backend->fetch(['RFC822.HEADER'], [1, 2], null, UidMode::Msgno),
         );
         $this->assertSame("STAT\r\nCAPA\r\nRETR 1\r\nRETR 2\r\n", $this->serverSaw());
