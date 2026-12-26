@@ -51,12 +51,28 @@ final class NetworkFailuresTest extends TestCase
     }
 
     /**
+     * What a call on a connection already lost leaves in imap_errors(). Over
+     * POP3 the extension leaves nothing: pop3_fake() reports the loss through
+     * mm_notify(), which php_imap.c keeps only for an [ALERT]. This package
+     * logs it on purpose (README, "Notes on individual functions").
+     *
+     * @param 'imap'|'pop3' $protocol
+     * @param list<string> $errors
+     *
+     * @return list<string>|false
+     */
+    private function loggedAfterTheLoss(string $protocol, array $errors): array|false
+    {
+        return $protocol === 'pop3' && extension_loaded('imap') ? false : $errors;
+    }
+
+    /**
      * @return array<string, array{'imap'|'pop3', string, list<string>|false, list<string>}>
      */
     public static function interruptedMessages(): array
     {
         return [
-            'imap' => ['imap', '', ['Server closed the connection (EOF)'], ['Connection is closed']],
+            'imap' => ['imap', '', ['[CLOSED] IMAP connection broken (server response)'], ['[CLOSED] IMAP connection lost']],
             'pop3' => ['pop3', "First line of one\r\n", false, ['POP3 connection broken in command']],
         ];
     }
@@ -75,7 +91,7 @@ final class NetworkFailuresTest extends TestCase
         $this->assertSame($errors, imap_errors());
 
         $this->assertSame('', imap_body($connection, 2));
-        $this->assertSame($nextErrors, imap_errors());
+        $this->assertSame($this->loggedAfterTheLoss($protocol, $nextErrors), imap_errors());
     }
 
     /**
@@ -84,7 +100,7 @@ final class NetworkFailuresTest extends TestCase
     public static function stalledMessages(): array
     {
         return [
-            'imap' => ['imap', '', ['Stream timed out, no response'], ['Connection is closed']],
+            'imap' => ['imap', '', ['[CLOSED] IMAP connection broken (server response)'], ['[CLOSED] IMAP connection lost']],
             'pop3' => ['pop3', "First line of one\r\n", false, ['POP3 connection broken in command']],
         ];
     }
@@ -109,7 +125,7 @@ final class NetworkFailuresTest extends TestCase
         $this->server?->sendTheRest();
 
         $this->assertSame('', imap_body($connection, 2));
-        $this->assertSame($nextErrors, imap_errors());
+        $this->assertSame($this->loggedAfterTheLoss($protocol, $nextErrors), imap_errors());
     }
 
     /**

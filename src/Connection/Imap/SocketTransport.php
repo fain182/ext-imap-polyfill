@@ -72,7 +72,7 @@ final class SocketTransport implements Transport
             $chunk = Diagnostics::discard(static fn () => fgets($stream));
 
             if ($chunk === false) {
-                throw $this->interrupted();
+                throw $this->interrupted('server response');
             }
 
             $line .= $chunk;
@@ -95,7 +95,7 @@ final class SocketTransport implements Transport
             $chunk = Diagnostics::discard(static fn () => fread($stream, min($missing, self::CHUNK)));
 
             if ($chunk === false || $chunk === '') {
-                throw $this->interrupted();
+                throw $this->interrupted('server response');
             }
 
             $data .= $chunk;
@@ -113,7 +113,7 @@ final class SocketTransport implements Transport
             $written = Diagnostics::discard(static fn () => fwrite($stream, $rest));
 
             if ($written === false || $written === 0) {
-                throw $this->interrupted();
+                throw $this->interrupted('command');
             }
         }
     }
@@ -156,7 +156,7 @@ final class SocketTransport implements Transport
     /** @return resource */
     private function stream()
     {
-        return $this->stream ?? throw new ConnectionClosedException('Connection is closed');
+        return $this->stream ?? throw new ConnectionClosedException('[CLOSED] IMAP connection lost');
     }
 
     /**
@@ -165,13 +165,15 @@ final class SocketTransport implements Transport
      * one is the rest of an answer nobody is reading any more, and the next
      * command would take it for its own.
      */
-    private function interrupted(): \RuntimeException
+    private function interrupted(string $during): \RuntimeException
     {
         $timedOut = stream_get_meta_data($this->stream())['timed_out'];
         $this->close();
 
-        return $timedOut
-            ? new \RuntimeException('Stream timed out, no response')
-            : new ConnectionClosedException('Server closed the connection (EOF)');
+        // The words are imap4r1.c's, the same whether the server hung up
+        // or stopped answering: they reach imap_errors().
+        $message = "[CLOSED] IMAP connection broken ({$during})";
+
+        return $timedOut ? new \RuntimeException($message) : new ConnectionClosedException($message);
     }
 }

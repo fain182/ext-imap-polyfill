@@ -429,6 +429,11 @@ final class Pop3Protocol
      * take it for its own. netmsg_slurp() keeps the lines it had, which is
      * why a message cut short is still returned.
      *
+     * The message reaches imap_errors(), where the extension has none:
+     * pop3_fake() reports a lost connection through mm_notify(), which
+     * php_imap.c keeps only for an [ALERT]. Logged on purpose, since nothing
+     * else tells a caller its later answers are empty for that reason.
+     *
      * @return resource
      */
     private function stream()
