@@ -819,7 +819,7 @@ final class Protocol implements ConnectionBackend
     {
         // BODY.PEEK[...] is a request-only spelling; the server answers with
         // the plain BODY[...] name.
-        $wanted = array_map(static fn (string $item): string => str_replace('.PEEK[', '[', strtoupper($item)), $items);
+        $wanted = array_map(static fn (string $item): string => str_replace('.PEEK[', '[', self::itemName($item)), $items);
 
         $byId = [];
         $handed = [];
@@ -1030,9 +1030,7 @@ final class Protocol implements ConnectionBackend
     }
 
     /**
-     * Walks a FETCH/STATUS data list as item-name/value pairs. c-client
-     * capitalizes the name before it compares it (imap_parse_unsolicited()):
-     * it is the same item whatever case the server spells it in.
+     * Walks a FETCH/STATUS data list as item-name/value pairs.
      *
      * @param list<mixed> $data
      *
@@ -1050,9 +1048,20 @@ final class Protocol implements ConnectionBackend
             // An item the server sent no value for reads as NIL. c-client
             // raises nothing here either: each item's parser is handed
             // whatever text follows, empty included.
-            $pairs[strtoupper((string) $data[$i])] = $data[$i + 1] ?? null;
+            $pairs[self::itemName((string) $data[$i])] = $data[$i + 1] ?? null;
         }
 
         return $pairs;
+    }
+
+    /**
+     * The one spelling an item is looked up under. c-client capitalizes the
+     * name before it compares it (imap_parse_unsolicited()), and the field
+     * names in a HEADER.FIELDS section are astrings, which a server may
+     * quote whatever the command did, as Courier does.
+     */
+    private static function itemName(string $item): string
+    {
+        return str_replace('"', '', strtoupper($item));
     }
 }

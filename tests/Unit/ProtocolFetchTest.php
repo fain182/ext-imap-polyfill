@@ -57,6 +57,25 @@ class ProtocolFetchTest extends TestCase
         $this->assertSame([2 => 'Subject: x'], $protocol->fetch(['RFC822.HEADER'], [2], null, UidMode::Msgno));
     }
 
+    /** header-fld-name is an astring (RFC 3501): Courier quotes it whatever the command did. */
+    public function test_a_header_field_name_is_the_same_quoted_or_not(): void
+    {
+        foreach (['REFERENCES', '"REFERENCES"'] as $asked) {
+            foreach (['REFERENCES', '"REFERENCES"'] as $answered) {
+                $protocol = $this->selected([
+                    '* 2 FETCH (BODY[HEADER.FIELDS ('.$answered.')] "References: <a@b>")',
+                    'TAG2 OK FETCH completed',
+                ]);
+
+                $this->assertSame(
+                    [2 => 'References: <a@b>'],
+                    $protocol->fetch(['BODY.PEEK[HEADER.FIELDS ('.$asked.')]'], [2], null, UidMode::Msgno),
+                    "asked for {$asked}, answered {$answered}",
+                );
+            }
+        }
+    }
+
     public function test_a_message_answered_without_an_item_asked_for_is_a_failure(): void
     {
         $protocol = $this->selected([
