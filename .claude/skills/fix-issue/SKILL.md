@@ -122,10 +122,25 @@ Drop any cleanup or finding that widens the change beyond the issue, or that con
 
 ## 6. Pull request
 
-Commit, keeping refactors and docs apart from changes in behaviour. Push the branch and open the pull request against `main`:
+Commit, keeping refactors and docs apart from changes in behaviour. Push the branch and open the pull request against `main`.
 
-- the body starts with `Fixes #N`, or with `Part of #N` and what is left when it does not cover the whole issue, since `Fixes` closes it on merge, or with `Repairs the build on main` when that is the work; then it says briefly what was wrong, what changes for the caller, what was not verified, and any real finding of the review that was left as it is, with the reason;
-- no test plan, no story of how it was found, no hard-wrapped lines.
+The first line of the body is `Fixes #N`, or `Part of #N` and what is left when it does not cover the whole issue, since `Fixes` closes it on merge, or `Repairs the build on main` when that is the work. These sections follow, in this order. The first two are always there; leave out any other that has nothing to say:
+
+```markdown
+### Problem
+### What changes for the caller
+### How
+### To confirm
+### Alternatives considered
+```
+
+- **Problem:** what went wrong for the caller and what ext-imap does, in two or three sentences.
+- **What changes for the caller:** one sentence for a single case. For several, a table with the columns case, ext-imap, polyfill before, polyfill now. When no caller sees a change (CI, refactors, docs), say what changes and for whom.
+- **How:** only what the diff does not make obvious.
+- **To confirm:** what you took for granted and are fairly sure of, but want the maintainer to check: that a difference left as it is matters to nobody, that the extension does what its source says, that a real finding of the review can wait. For each, say what you assumed, why, and what changes if it is wrong. What you can settle yourself, in the code or in CI, you settle instead of writing it here. A choice you are not fairly sure of is a question for triage (see "Asking"), before the fix is written.
+- **Alternatives considered:** only one a reviewer would propose, and why not.
+
+No test plan, no story of how it was found, no hard-wrapped lines.
 
 When the pull request covers only a part, also comment on the issue: which parts it covers, with its link, and which are left. The next run starts from there.
 
