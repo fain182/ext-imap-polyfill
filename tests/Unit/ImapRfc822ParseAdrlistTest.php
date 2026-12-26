@@ -51,4 +51,21 @@ class ImapRfc822ParseAdrlistTest extends TestCase
         $this->assertSame('joe', $result[0]->mailbox);
         $this->assertSame('Doe, Joe', $result[0]->personal);
     }
+
+    /**
+     * c-client recurses once per "(" and takes the process down with it; the
+     * answer is the one it gives at a depth its stack survives.
+     */
+    public function test_comment_nesting_is_as_deep_as_the_sender_likes(): void
+    {
+        if (extension_loaded('imap')) {
+            $this->markTestSkipped('The depth overflows c-client\'s stack.');
+        }
+
+        $result = imap_rfc822_parse_adrlist(str_repeat('(', 40000).str_repeat(')', 40000).' joe@example.com', 'default.host');
+
+        $this->assertCount(1, $result);
+        $this->assertSame('joe', $result[0]->mailbox);
+        $this->assertSame('example.com', $result[0]->host);
+    }
 }

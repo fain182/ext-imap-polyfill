@@ -193,22 +193,21 @@ final class Rfc822Cursor
         // comment ends.
         $lastSignificant = null;
 
+        // The "(" of each comment still open inside this one, innermost
+        // last. A list and not rfc822_skip_comment()'s recursion: the depth
+        // is the sender's to choose, and PHP's stack is not.
+        $nested = [];
+
         while (true) {
             $char = $this->source[$index] ?? '';
 
             if ($char === '(') {
-                $this->position = $index;
-
-                if ($this->skipComment(false) === null) {
-                    // Whoever asked is left looking at this comment's own
-                    // "(", not at the inner one that gave up.
-                    $this->position = $start;
-
-                    return null;
-                }
+                $nested[] = $index;
+            } elseif ($char === ')' && $nested !== []) {
+                array_pop($nested);
 
                 // The nested comment's own ")" is the significant character.
-                $lastSignificant = $index = $this->position - 1;
+                $lastSignificant = $index;
             } elseif ($char === ')') {
                 $this->position = $index + 1;
 
@@ -222,8 +221,12 @@ final class Rfc822Cursor
             } elseif ($char === '\\' && isset($this->source[$index + 1])) {
                 $lastSignificant = ++$index;
             } elseif ($char === '' || ($char === '\\' && !isset($this->source[$index + 1]))) {
-                ErrorStack::push('Unterminated comment: '.substr($this->source, $start, 80));
-                $this->source = substr($this->source, 0, $start);
+                // It is the innermost comment that is reported and cut off;
+                // whoever asked is left looking at this comment's own "(".
+                $unterminated = $nested === [] ? $start : $nested[array_key_last($nested)];
+
+                ErrorStack::push('Unterminated comment: '.substr($this->source, $unterminated, 80));
+                $this->source = substr($this->source, 0, $unterminated);
                 $this->position = $start;
 
                 return null;
