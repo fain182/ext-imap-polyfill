@@ -20,11 +20,14 @@ final class SortKey
 
     /**
      * mail_sort_loadcache() sorts a message whose Date: is missing or
-     * unparseable by its internal date, not ahead of every other.
+     * refused by mail_parse_date() by its arrival, and so it does one whose
+     * date comes to 0, which is how it marks a key not worked out yet. It
+     * skips the blanks an IMAP server may leave in front of the date;
+     * threading in c-client does not, and loses a date behind a tab.
      */
     public static function date(Envelope $envelope, int $arrival): int
     {
-        return strtotime($envelope->date ?? '') ?: $arrival;
+        return MailDate::parse(ltrim($envelope->date ?? '', " \t"))?->toTimestamp() ?: $arrival;
     }
 
     public static function mailbox(?AddressList $addresses): string

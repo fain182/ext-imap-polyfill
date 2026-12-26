@@ -4,8 +4,9 @@ namespace ImapPolyfill\Message;
 
 /**
  * A date as c-client's mail_parse_date() (mail.c) reads one into a
- * MESSAGECACHE: the parser behind imap_search()'s BEFORE, ON and SINCE, and
- * behind the date a POP3 message is filed under.
+ * MESSAGECACHE: the parser behind imap_search()'s BEFORE, ON and SINCE,
+ * behind the date a POP3 message is filed under, and behind the one the
+ * local sort and threading order by.
  *
  * It is a scanner over a handful of layouts, not a validator. "dd-Mon-yy",
  * "dd Mon yyyy", "mm/dd/yy", ISO "yyyy-mm-dd" and the compact "yyyymmdd",
@@ -340,6 +341,16 @@ final class MailDate
             $this->zoneHours,
             $this->zoneMinutes,
         );
+    }
+
+    /**
+     * mail_longdate(): seconds since the epoch, 0 for a date the zone puts
+     * before it. A day or a month of 0 counts as the first, and a day past
+     * the end of its month runs into the next.
+     */
+    public function toTimestamp(): int
+    {
+        return max(0, (int) strtotime($this->toInternalDate()));
     }
 
     /**

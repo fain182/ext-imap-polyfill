@@ -257,4 +257,24 @@ class MailDateTest extends TestCase
         $this->assertTrue($date->isWestOfUtc);
         $this->assertSame([3, 30], [$date->zoneHours, $date->zoneMinutes]);
     }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function timestamps(): array
+    {
+        return [
+            'an offset to the east' => ['Tue, 3 Feb 2015 10:20:30 +0100', 1422955230],
+            'an offset to the west' => ['3 Feb 2015 10:20:30 EST', 1422976830],
+            'a leap day' => ['29 Feb 2016 12:00:00 +0000', 1456747200],
+            'a day past the end of its month' => ['31 Feb 2015 00:00:00 +0000', 1425340800],
+            'still 1969 in UTC' => ['1 Jan 1970 00:30:00 +0100', 0],
+        ];
+    }
+
+    #[DataProvider('timestamps')]
+    public function test_the_timestamp_is_the_one_mail_longdate_works_out(string $written, int $expected): void
+    {
+        $this->assertSame($expected, MailDate::parse($written)?->toTimestamp());
+    }
 }
