@@ -11,6 +11,7 @@ use ImapPolyfill\Connection\UidTable;
 use ImapPolyfill\Connection\UidMode;
 use ImapPolyfill\Message\BodyPart;
 use ImapPolyfill\Message\Envelope;
+use ImapPolyfill\Message\MailDate;
 use ImapPolyfill\Message\MessageSequence;
 use ImapPolyfill\Message\MessageSummary;
 use ImapPolyfill\Message\SearchProgram;
@@ -32,8 +33,8 @@ final class Pop3Backend implements ConnectionBackend
 {
     private const UID_MODE = UidMode::Uid;
 
-    /** Fake INTERNALDATE: POP3 has none, and real ext-imap reports the epoch. */
-    private const FAKE_INTERNAL_DATE = ' 1-Jan-1970 00:00:00 +0000';
+    /** What a message with no Date: header c-client can read is dated: POP3 has no INTERNALDATE. */
+    private const NO_INTERNAL_DATE = ' 1-Jan-1970 00:00:00 +0000';
 
     /**
      * The session's messages, filled from STAT once and then edited only by
@@ -355,8 +356,8 @@ final class Pop3Backend implements ConnectionBackend
     private static function partReadBy(string $item): MessagePart
     {
         return match (true) {
-            in_array($item, ['FLAGS', 'INTERNALDATE', 'UID'], true) => MessagePart::None,
-            in_array($item, ['RFC822.SIZE', 'RFC822.HEADER', 'BODY[HEADER]', 'BODY.PEEK[HEADER]'], true) => MessagePart::Header,
+            in_array($item, ['FLAGS', 'UID'], true) => MessagePart::None,
+            in_array($item, ['INTERNALDATE', 'RFC822.SIZE', 'RFC822.HEADER', 'BODY[HEADER]', 'BODY.PEEK[HEADER]'], true) => MessagePart::Header,
             str_starts_with($item, 'BODY.PEEK[') || str_starts_with($item, 'BODY[') => MessagePart::Whole,
             // fetchItem() refuses it, with the reason.
             default => MessagePart::None,
@@ -368,7 +369,7 @@ final class Pop3Backend implements ConnectionBackend
         return match (true) {
             // pop3_open() marks every message of the session recent.
             $item === 'FLAGS' => ['\\Recent', ...($this->flags[$uid] ?? [])],
-            $item === 'INTERNALDATE' => self::FAKE_INTERNAL_DATE,
+            $item === 'INTERNALDATE' => $this->internalDate($uid),
             $item === 'RFC822.SIZE' => (string) $this->size($uid),
             $item === 'RFC822.HEADER' => $this->header($uid)->getHeaderBlock(),
             $item === 'UID' => (string) $uid,
@@ -384,6 +385,30 @@ final class Pop3Backend implements ConnectionBackend
                 .'Reach it through the named operation on ConnectionBackend instead.'
             ),
         };
+    }
+
+    /**
+     * The date a POP3 message is filed under is the one it was written on:
+     * mail_fetch_structure() hands the Date: header to mail_parse_date()
+     * for a message whose elt has no day yet, and mail_date() prints what
+     * that left. A date it stopped reading at a malformed time keeps its
+     * day, at midnight; one it left without a day is January 1st of
+     * whatever year it got to, 1970 where it got to none.
+     */
+    private function internalDate(int $uid): string
+    {
+        $written = $this->header($uid)->getHeaders()['date'] ?? null;
+        $date = $written === null ? null : MailDate::writtenBy($written);
+
+        if ($date === null) {
+            return self::NO_INTERNAL_DATE;
+        }
+
+        if ($date->day === 0) {
+            $date = new MailDate($date->year, 1, 1, $date->hours, $date->minutes, $date->seconds, $date->isWestOfUtc, $date->zoneHours, $date->zoneMinutes);
+        }
+
+        return $date->toInternalDate();
     }
 
     /**
