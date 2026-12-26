@@ -2,6 +2,7 @@
 
 namespace ImapPolyfill\Tests\Integration;
 
+use ImapPolyfill\Tests\CapturesWarnings;
 use ImapPolyfill\Tests\Support\FailingServer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -13,6 +14,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class NetworkFailuresTest extends TestCase
 {
+    use CapturesWarnings;
+
     /** Inside a line, where a network cuts. */
     private const CUT_AFTER = 'Second li';
 
@@ -39,10 +42,11 @@ final class NetworkFailuresTest extends TestCase
     /**
      * @param 'imap'|'pop3' $protocol
      * @param 'close'|'stall' $afterCut
+     * @param list<string> $messages
      */
-    private function openMailbox(string $protocol, string $afterCut): \IMAP\Connection
+    private function openMailbox(string $protocol, string $afterCut, array $messages = self::MESSAGES): \IMAP\Connection
     {
-        $this->server = new FailingServer($protocol, $afterCut, self::CUT_AFTER, self::MESSAGES);
+        $this->server = new FailingServer($protocol, $afterCut, self::CUT_AFTER, $messages);
         $connection = imap_open($this->server->mailboxSpec(), 'alice', 'secret');
         $this->assertInstanceOf(\IMAP\Connection::class, $connection);
         imap_errors();
@@ -126,6 +130,145 @@ final class NetworkFailuresTest extends TestCase
 
         $this->assertSame('', imap_body($connection, 2));
         $this->assertSame($this->loggedAfterTheLoss($protocol, $nextErrors), imap_errors());
+    }
+
+    /**
+     * @return array<string, array{\Closure(\IMAP\Connection, int): mixed, mixed, list<string>}>
+     */
+    public static function failedFetches(): array
+    {
+        return [
+            'imap_fetchheader' => [static fn (\IMAP\Connection $c, int $flags) => imap_fetchheader($c, 1, $flags), '', []],
+            'imap_fetchmime' => [static fn (\IMAP\Connection $c, int $flags) => imap_fetchmime($c, 1, '1', $flags), '', []],
+            'imap_fetchbody' => [static fn (\IMAP\Connection $c, int $flags) => imap_fetchbody($c, 1, '1', $flags), '', []],
+            'imap_body' => [static fn (\IMAP\Connection $c, int $flags) => imap_body($c, 1, $flags), '', []],
+            'imap_fetchstructure' => [
+                static fn (\IMAP\Connection $c, int $flags) => imap_fetchstructure($c, 1, $flags),
+                false,
+                ['imap_fetchstructure(): No body information available'],
+            ],
+        ];
+    }
+
+    /**
+     * @param \Closure(\IMAP\Connection, int): mixed $fetch
+     * @param list<string> $warnings
+     */
+    #[DataProvider('failedFetches')]
+    public function test_a_fetch_that_finds_the_server_gone(\Closure $fetch, mixed $answer, array $warnings): void
+    {
+        $connection = $this->openMailbox('imap', 'close');
+        $this->server?->hangUp();
+
+        $this->assertSame([$answer, $warnings], $this->capturingWarnings(static fn () => $fetch($connection, 0)));
+        $this->assertSame(['[CLOSED] IMAP connection broken (server response)'], imap_errors());
+    }
+
+    /**
+     * @param \Closure(\IMAP\Connection, int): mixed $fetch
+     * @param list<string> $warnings
+     */
+    #[DataProvider('failedFetches')]
+    public function test_a_fetch_the_server_refuses(\Closure $fetch, mixed $answer, array $warnings): void
+    {
+        $connection = $this->openMailbox('imap', 'close', ["Subject: One\r\nX-Locked: yes\r\n\r\nBody\r\n"]);
+
+        $this->assertSame([$answer, $warnings], $this->capturingWarnings(static fn () => $fetch($connection, 0)));
+        // The extension may log one refusal more than once.
+        $this->assertSame(['locked'], array_values(array_unique(imap_errors() ?: [])));
+    }
+
+    /**
+     * With the server gone, nothing says which message the uid names.
+     *
+     * @return array<string, array{string, \Closure(\IMAP\Connection, int): mixed}>
+     */
+    public static function fetchesByUid(): array
+    {
+        $cases = ['imap_savebody' => ['imap_savebody', static fn (\IMAP\Connection $c, int $flags) => imap_savebody($c, fopen('php://memory', 'w+b'), 1, '1', $flags)]];
+        foreach (self::failedFetches() as $function => [$fetch]) {
+            $cases[$function] = [$function, $fetch];
+        }
+
+        return $cases;
+    }
+
+    /**
+     * @param \Closure(\IMAP\Connection, int): mixed $fetch
+     */
+    #[DataProvider('fetchesByUid')]
+    public function test_a_fetch_by_uid_that_finds_the_server_gone(string $function, \Closure $fetch): void
+    {
+        $connection = $this->openMailbox('imap', 'close');
+        $this->server?->hangUp();
+
+        $this->assertSame(
+            [false, ["{$function}(): UID does not exist"]],
+            $this->capturingWarnings(static fn () => $fetch($connection, FT_UID)),
+        );
+        $this->assertSame(['[CLOSED] IMAP connection broken (server response)'], imap_errors());
+    }
+
+    /**
+     * @param \Closure(\IMAP\Connection, int): mixed $fetch
+     * @param list<string> $warnings
+     */
+    #[DataProvider('failedFetches')]
+    public function test_a_fetch_by_a_uid_read_before_the_server_was_gone(\Closure $fetch, mixed $answer, array $warnings): void
+    {
+        $connection = $this->openMailbox('imap', 'close');
+        $this->assertSame(1, imap_uid($connection, 1));
+        $this->server?->hangUp();
+
+        $this->assertSame([$answer, $warnings], $this->capturingWarnings(static fn () => $fetch($connection, FT_UID)));
+        $this->assertSame(['[CLOSED] IMAP connection broken (server response)'], imap_errors());
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function numberings(): array
+    {
+        return ['by message number' => [0], 'by uid' => [FT_UID]];
+    }
+
+    #[DataProvider('numberings')]
+    public function test_a_pop3_message_is_an_empty_one_once_the_server_is_gone(int $flags): void
+    {
+        $connection = $this->openMailbox('pop3', 'close');
+        $this->server?->hangUp();
+
+        $this->assertSame('', imap_fetchheader($connection, 1, $flags));
+        $this->assertSame('', imap_fetchmime($connection, 1, '1', $flags));
+        $this->assertEquals(
+            (object) [
+                'type' => TYPETEXT,
+                'encoding' => ENC7BIT,
+                'ifsubtype' => 1,
+                'subtype' => 'PLAIN',
+                'ifdescription' => 0,
+                'ifid' => 0,
+                'ifdisposition' => 0,
+                'ifdparameters' => 0,
+                'ifparameters' => 1,
+                'parameters' => [(object) ['attribute' => 'CHARSET', 'value' => 'US-ASCII']],
+            ],
+            imap_fetchstructure($connection, 1, $flags),
+        );
+        imap_errors();
+    }
+
+    public function test_a_pop3_structure_keeps_the_header_read_before_the_server_was_gone(): void
+    {
+        $connection = $this->openMailbox('pop3', 'close', ["Subject: One\r\nContent-Type: text/html\r\n\r\nBody\r\n"]);
+        imap_fetchheader($connection, 1);
+        $this->server?->hangUp();
+
+        $structure = imap_fetchstructure($connection, 1);
+
+        $this->assertInstanceOf(\stdClass::class, $structure);
+        $this->assertSame('HTML', $structure->subtype);
+        imap_errors();
     }
 
     /**

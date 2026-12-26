@@ -150,6 +150,12 @@ interface ConnectionBackend
     public function uidTable(): UidTable;
 
     /**
+     * c-client's mail_msgno() read as a yes or no: a uid the cache already
+     * holds is answered without asking the server for the others.
+     */
+    public function holdsUid(int $uid): bool;
+
+    /**
      * c-client's mail_uid() over these messages: the uids the cache already
      * holds are read off it, and only the rest are fetched — unlike
      * uidTable(), which needs every message of the folder.

@@ -50,4 +50,22 @@ class ProtocolUidTableTest extends TestCase
         $this->assertSame(1, $table->msgnoOf(11));
         $this->stream->assertWritten('TAG4 FETCH 2:2 (UID)');
     }
+
+    public function test_a_uid_already_read_is_known_without_reading_that_of_a_later_message(): void
+    {
+        $protocol = $this->protocolServing([
+            '* 1 EXISTS',
+            'TAG1 OK [READ-WRITE] SELECT completed',
+            '* 1 FETCH (UID 10)',
+            'TAG2 OK FETCH completed',
+            '* 2 EXISTS',
+            'TAG3 OK NOOP completed',
+        ]);
+        $protocol->selectOrExamineFolder('INBOX', false);
+        $protocol->uidTable();
+        $protocol->noop();
+
+        $this->assertTrue($protocol->holdsUid(10));
+        $this->stream->assertNotWritten('TAG4');
+    }
 }

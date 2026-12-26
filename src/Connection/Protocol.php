@@ -362,6 +362,11 @@ final class Protocol implements ConnectionBackend
         return $messages->uidTable();
     }
 
+    public function holdsUid(int $uid): bool
+    {
+        return $this->connection->messages()->hasLearnedUid($uid) || $this->uidTable()->holds($uid);
+    }
+
     public function uids(array $msgnos): array
     {
         $messages = $this->connection->messages();

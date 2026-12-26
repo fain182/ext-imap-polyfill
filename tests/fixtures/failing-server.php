@@ -5,8 +5,9 @@
 // from argv[4] on. The first message it is asked for stops right after
 // argv[3], and argv[2] says what follows: "close" hangs up, "stall" keeps the
 // rest back. Standard input carries the test's orders, each acknowledged with
-// a line once carried out, and its end is the end of this process. Over POP3 a
-// message with an "X-Locked:" header is refused to DELE.
+// a line once carried out, and its end is the end of this process. A message with
+// an "X-Locked:" header is refused to FETCH, and over POP3 to DELE. A FETCH of uids
+// is answered for every message, each having its number for uid.
 
 use ImapPolyfill\Support\Diagnostics;
 
@@ -50,9 +51,24 @@ $answerImap = static function (string $line) use ($client, $messages, $sendMessa
     [$tag, $command] = explode(' ', $line, 2);
     $done = "{$tag} OK done\r\n";
 
+    if (preg_match('/^FETCH (\d+) /i', $command, $fetch) === 1 && str_contains($messages[$fetch[1] - 1], 'X-Locked:')) {
+        fwrite($client, "{$tag} NO locked\r\n");
+
+        return;
+    }
+
     if (preg_match('/^FETCH (\d+) \(?BODY(?:\.PEEK)?\[TEXT\]\)?$/i', $command, $fetch) === 1) {
         $text = explode("\r\n\r\n", $messages[$fetch[1] - 1], 2)[1];
         $sendMessage("* {$fetch[1]} FETCH (BODY[TEXT] {".strlen($text)."}\r\n{$text})\r\n{$done}");
+
+        return;
+    }
+
+    if (preg_match('/^FETCH \S+ \(?UID\)?$/i', $command) === 1) {
+        foreach (array_keys($messages) as $index) {
+            fwrite($client, '* '.($index + 1).' FETCH (UID '.($index + 1).")\r\n");
+        }
+        fwrite($client, $done);
 
         return;
     }
