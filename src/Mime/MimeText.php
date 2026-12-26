@@ -203,18 +203,15 @@ final class MimeText
                     return '';
                 }
 
-                if (!isset($matches['charset'])) {
-                    return strtoupper($matches[0][0]);
-                }
-
-                // Too short to be a word, or too long to be read as one:
+                // Text between the words, or what looks like a word and is
+                // too short to be one, or too long to be read as one:
                 // MINENCWORD and MAXENCWORD, measured as c-client measures
                 // them — from the word's start to the end of the text, and
                 // from its start to the "?" that closes it.
                 $remaining = strlen($text) - $matches[0][1];
                 $wordLength = strlen(rtrim($matches[0][0])) - 2;
 
-                if ($remaining <= 9 || $wordLength >= 75) {
+                if (!isset($matches['charset']) || $remaining <= 9 || $wordLength >= 75) {
                     return $canonical ? strtoupper($matches[0][0]) : $matches[0][0];
                 }
 
@@ -248,7 +245,7 @@ final class MimeText
                     : self::toUtf8From($charset, $bytes);
 
                 if ($canonical) {
-                    return mb_check_encoding($utf8, 'UTF-8') ? self::canonicalize($utf8) : $utf8;
+                    return self::canonicalize($utf8) ?? $utf8;
                 }
 
                 // imap_utf8() decomposes what it decoded for compatibility.
@@ -279,10 +276,14 @@ final class MimeText
      * c-client; mbstring's polyfill has no such mapping. Hangul syllables and
      * the enclosed letters above U+1F100 are not in c-client's table.
      *
-     * @param string $utf8 valid UTF-8
+     * @return string|null null for bytes that are not UTF-8
      */
-    public static function canonicalize(string $utf8): string
+    public static function canonicalize(string $utf8): ?string
     {
+        if (!mb_check_encoding($utf8, 'UTF-8')) {
+            return null;
+        }
+
         $upper = mb_convert_case($utf8, \defined('MB_CASE_UPPER_SIMPLE') ? \MB_CASE_UPPER_SIMPLE : \MB_CASE_UPPER, 'UTF-8');
 
         return preg_replace_callback(
@@ -290,7 +291,7 @@ final class MimeText
             static fn (array $matches): string => \Normalizer::normalize($matches[0], \Normalizer::FORM_KD)
                 ?: throw new \LogicException('Valid UTF-8 did not decompose'),
             $upper,
-        ) ?? throw new \LogicException('canonicalize() was given text that is not UTF-8');
+        ) ?? throw new \LogicException('Valid UTF-8 did not match: '.preg_last_error_msg());
     }
 
     /**

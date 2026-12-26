@@ -32,9 +32,7 @@ final class BaseSubject
 
     public static function of(string $subject): self
     {
-        [$text, $isReplyOrForward] = self::strip($subject);
-
-        return new self($text, $isReplyOrForward);
+        return new self(...self::strip($subject));
     }
 
     /**

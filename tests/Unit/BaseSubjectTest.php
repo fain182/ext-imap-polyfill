@@ -42,7 +42,7 @@ class BaseSubjectTest extends TestCase
             'an encoded accented letter is decomposed' => ['=?UTF-8?Q?perch=C3=A9?=', "PERCHE\u{301}"],
             'one from another charset too' => ['=?ISO-8859-1?Q?PERCH=C9?=', "PERCHE\u{301}"],
             'only the encoded part is' => ["\u{C9} =?UTF-8?Q?=C3=89?=", "\u{C9} E\u{301}"],
-            'an accented capital written raw keeps its case' => ["PERCH\u{C9}", "PERCH\u{C9}"],
+            'an accented letter written raw keeps its case' => ["perch\u{E9}", "PERCH\u{E9}"],
             'encoded bytes that are not UTF-8 stay as they are' => ['=?UTF-8?Q?CAF=C9?=', "CAF\xC9"],
             'a no-break space is a space' => ['=?UTF-8?Q?RE:=C2=A0Turning_it?=', 'TURNING IT'],
             'reply is not re' =>['Reply: no', 'REPLY: NO'],

@@ -23,7 +23,7 @@ final class EnvelopeSortKeys
             SortKey::mailbox($envelope->from()),
             SortKey::mailbox($envelope->to()),
             SortKey::mailbox($envelope->cc()),
-            strtolower(BaseSubject::of($envelope->subject ?? '')->text),
+            SortKey::subject($envelope),
         );
     }
 }

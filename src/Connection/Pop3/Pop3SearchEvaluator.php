@@ -182,13 +182,16 @@ final class Pop3SearchEvaluator
     }
 
     /**
-     * Both sides in c-client's canonical form. Bytes that are not UTF-8 are
-     * compared as they are, but for the ASCII letters.
+     * Bytes that are not UTF-8 have no canonical form: where either side
+     * holds some, only the ASCII letters lose their case.
      */
     private static function contains(string $haystack, string $needle): bool
     {
-        return mb_check_encoding($haystack, 'UTF-8') && mb_check_encoding($needle, 'UTF-8')
-            ? str_contains(MimeText::canonicalize($haystack), MimeText::canonicalize($needle))
+        $canonicalHaystack = MimeText::canonicalize($haystack);
+        $canonicalNeedle = MimeText::canonicalize($needle);
+
+        return $canonicalHaystack !== null && $canonicalNeedle !== null
+            ? str_contains($canonicalHaystack, $canonicalNeedle)
             : str_contains(strtoupper($haystack), strtoupper($needle));
     }
 
