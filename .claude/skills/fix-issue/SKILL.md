@@ -16,7 +16,7 @@ The maintainer follows the work on GitHub, not in this conversation: whatever th
 
 **With a number**, take that issue, whoever opened it.
 
-**Without a number**, stop if the maintainer already has a pull request open:
+**Without a number**, stop if the maintainer already has three or more pull requests open, so that they do not pile up unreviewed:
 
 ```bash
 gh pr list --author fain182 --state open --json number,title,url
