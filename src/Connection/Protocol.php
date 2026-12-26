@@ -213,15 +213,17 @@ final class Protocol implements ConnectionBackend
             $tokens = ['CHARSET', self::astring($charset), ...$tokens];
         }
 
-        foreach ($this->connection->sendAndCollect($command, $tokens) as $response) {
-            if ($response->keyword !== 'SEARCH') {
-                continue;
-            }
+        // A server may spread the answer over several SEARCH responses, and
+        // c-client reports the ids of each to mm_searched() as it reads it.
+        $ids = [];
 
-            return array_map('intval', $response->values());
+        foreach ($this->connection->sendAndCollect($command, $tokens) as $response) {
+            if ($response->keyword === 'SEARCH') {
+                array_push($ids, ...array_map('intval', $response->values()));
+            }
         }
 
-        return [];
+        return $ids;
     }
 
     /**
