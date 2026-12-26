@@ -600,9 +600,39 @@ final class Pop3MailboxTest extends GreenmailTestCase
     }
 
     /**
-     * The date refused for its time is left out: the extension sorts it
-     * first, or by its day once the session has fetched the envelope, and
-     * this package always by its day.
+     * POP3 has no arrival date (DR_NOINTDATE), so every message ties until
+     * the session has read its envelope, whose Date: then stands for it. The
+     * key a first sort worked out is kept, so reading them later changes
+     * nothing.
+     */
+    public function test_a_sort_by_arrival_keeps_mailbox_order_until_the_envelopes_are_read(): void
+    {
+        [$connection, $names] = $this->openWithBrokenDates();
+
+        $this->assertSame(array_values($names), self::namesInOrder(imap_sort($connection, SORTARRIVAL, false), $names));
+
+        imap_fetch_overview($connection, array_key_first($names).':'.array_key_last($names));
+        $this->assertSame(array_values($names), self::namesInOrder(imap_sort($connection, SORTARRIVAL, false), $names));
+
+        imap_close($connection);
+    }
+
+    public function test_a_sort_by_arrival_follows_the_dates_of_envelopes_already_read(): void
+    {
+        [$connection, $names] = $this->openWithBrokenDates();
+        imap_fetch_overview($connection, array_key_first($names).':'.array_key_last($names));
+
+        $this->assertSame(
+            ['the year 3609', 'in 2005', 'a zone that is none', 'in 2015', 'hour 25 in 2018', 'in 2020'],
+            self::namesInOrder(imap_sort($connection, SORTARRIVAL, false), $names),
+        );
+
+        imap_close($connection);
+    }
+
+    /**
+     * A date refused for its time falls back on the arrival, which no
+     * message has before its envelope is read.
      */
     public function test_a_local_sort_reads_dates_the_way_c_client_does(): void
     {
@@ -611,8 +641,8 @@ final class Pop3MailboxTest extends GreenmailTestCase
         $order = self::namesInOrder(imap_sort($connection, SORTDATE, false), $names);
 
         $this->assertSame(
-            ['the year 3609', 'in 2005', 'a zone that is none', 'in 2015', 'in 2020'],
-            array_values(array_diff($order, ['hour 25 in 2018'])),
+            ['the year 3609', 'hour 25 in 2018', 'in 2005', 'a zone that is none', 'in 2015', 'in 2020'],
+            $order,
         );
 
         imap_close($connection);

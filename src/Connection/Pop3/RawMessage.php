@@ -77,6 +77,11 @@ final class RawMessage
         return $this->envelope ?? $this->parseEnvelope();
     }
 
+    public function hasEnvelope(): bool
+    {
+        return $this->envelope !== null;
+    }
+
     /** Parses the envelope even where there is one, and logs again what is malformed in it. */
     public function parseEnvelope(): Envelope
     {
