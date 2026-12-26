@@ -352,7 +352,8 @@ final class Pop3Protocol
      * One line of message data, without its CRLF. Only CRLF ends a line, as
      * in c-client's tcp_getline(): a bare LF is data, and netmsg_slurp()
      * keeps it inside the line it writes back, so the message's sizes and
-     * offsets count it as one byte, not two.
+     * offsets count it as one byte, not two. A line cut short is dropped, as
+     * tcp_getline() drops it: the message then ends at the line before.
      */
     private function readDataLine(): ?string
     {
@@ -367,7 +368,7 @@ final class Pop3Protocol
 
         $this->close();
 
-        return $line === '' ? null : $line;
+        return null;
     }
 
     /** The only place this class writes a line, so the rule holds for the next command too. */
@@ -410,6 +411,8 @@ final class Pop3Protocol
         }
 
         if (!str_ends_with($line, "\n")) {
+            $this->close();
+
             throw new \RuntimeException(strlen($line) === self::MAX_STATUS_LINE
                 ? 'POP3 status line too long'
                 : 'POP3 connection closed unexpectedly');

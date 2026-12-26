@@ -25,6 +25,10 @@ echo substr(strrchr(stream_socket_get_name($listener, false), ':'), 1), "\n";
 $client = stream_socket_accept($listener, 10);
 fwrite($client, $argv[1]);
 
+// Unbuffered: the handshake may already be on the wire behind the commands,
+// and it has to be read by OpenSSL, off the socket.
+stream_set_read_buffer($client, 0);
+
 for ($heard = ''; strlen($heard) < strlen($argv[3]);) {
     $heard .= fread($client, strlen($argv[3]) - strlen($heard));
 }
