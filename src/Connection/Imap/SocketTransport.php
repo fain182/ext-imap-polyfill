@@ -146,9 +146,18 @@ final class SocketTransport implements Transport
         return $this->stream ?? throw new ConnectionClosedException('Connection is closed');
     }
 
+    /**
+     * The stream does not outlive a read or write that failed, a timeout
+     * included, as in c-client's tcp_abort(): what the server sends after
+     * one is the rest of an answer nobody is reading any more, and the next
+     * command would take it for its own.
+     */
     private function interrupted(): \RuntimeException
     {
-        return stream_get_meta_data($this->stream())['timed_out']
+        $timedOut = stream_get_meta_data($this->stream())['timed_out'];
+        $this->close();
+
+        return $timedOut
             ? new \RuntimeException('Stream timed out, no response')
             : new ConnectionClosedException('Server closed the connection (EOF)');
     }

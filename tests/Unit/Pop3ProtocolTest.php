@@ -120,4 +120,25 @@ class Pop3ProtocolTest extends TestCase
         $this->assertSame(range(1, 65), array_keys($answers));
         $this->assertSame(implode('', array_map(static fn (int $n): string => "TOP {$n} 0\r\n", range(1, 65))), $this->serverSaw());
     }
+
+    /**
+     * netmsg_slurp() returns the lines it had, and tcp_abort() has closed
+     * the socket by then: the rest of the message, arriving late, must not
+     * be read as the answer to the next command.
+     */
+    public function test_a_read_that_timed_out_closes_the_stream(): void
+    {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        $this->assertIsArray($pair);
+        [$client, $server] = $pair;
+        stream_set_timeout($client, 0, 200000);
+        $protocol = new Pop3Protocol($client);
+
+        fwrite($server, "+OK message follows\r\nfirst line\r\n");
+
+        $this->assertSame("first line\r\n", $protocol->retr(1));
+
+        $this->expectExceptionMessage('POP3 connection broken in command');
+        $protocol->retr(2);
+    }
 }

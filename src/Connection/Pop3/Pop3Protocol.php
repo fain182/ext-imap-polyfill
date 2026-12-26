@@ -23,8 +23,9 @@ final class Pop3Protocol
     private bool $upgraded = false;
 
     /**
-     * @param resource $stream a socket already connected to the server, whose
-     *                         greeting has not been read yet
+     * @param resource|null $stream a socket already connected to the server,
+     *                              whose greeting has not been read yet; null
+     *                              once closed
      */
     public function __construct(private $stream)
     {
@@ -113,7 +114,7 @@ final class Pop3Protocol
     {
         $this->command('STLS');
 
-        $crypto = Diagnostics::discard(fn () => stream_socket_enable_crypto($this->stream, true, STREAM_CRYPTO_METHOD_TLS_CLIENT));
+        $crypto = Diagnostics::discard(fn () => stream_socket_enable_crypto($this->stream(), true, STREAM_CRYPTO_METHOD_TLS_CLIENT));
 
         if ($crypto !== true) {
             throw new \RuntimeException('Unable to negotiate TLS with this server');
@@ -290,7 +291,7 @@ final class Pop3Protocol
         try {
             $this->command('QUIT');
         } finally {
-            fclose($this->stream);
+            $this->close();
         }
     }
 
@@ -341,13 +342,16 @@ final class Pop3Protocol
      */
     private function readDataLine(): ?string
     {
+        $stream = $this->stream();
         $line = '';
-        while (($chunk = fgets($this->stream)) !== false) {
+        while (($chunk = fgets($stream)) !== false) {
             $line .= $chunk;
             if (str_ends_with($line, "\r\n")) {
                 return substr($line, 0, -2);
             }
         }
+
+        $this->close();
 
         return $line === '' ? null : $line;
     }
@@ -357,7 +361,7 @@ final class Pop3Protocol
     {
         CommandArgument::assertOneCommand($line);
 
-        fwrite($this->stream, $line."\r\n");
+        fwrite($this->stream(), $line."\r\n");
     }
 
     private function readSingleLine(): string
@@ -383,9 +387,11 @@ final class Pop3Protocol
      */
     private function readStatusLine(): string
     {
-        $line = fgets($this->stream, self::MAX_STATUS_LINE + 1);
+        $line = fgets($this->stream(), self::MAX_STATUS_LINE + 1);
 
         if ($line === false) {
+            $this->close();
+
             throw new \RuntimeException('POP3 connection closed unexpectedly');
         }
 
@@ -396,5 +402,27 @@ final class Pop3Protocol
         }
 
         return rtrim($line, "\r\n");
+    }
+
+    /**
+     * The stream does not outlive a read that failed, a timeout included, as
+     * in c-client's tcp_abort(): what the server sends after one is the rest
+     * of an answer nobody is reading any more, and the next command would
+     * take it for its own. netmsg_slurp() keeps the lines it had, which is
+     * why a message cut short is still returned.
+     *
+     * @return resource
+     */
+    private function stream()
+    {
+        return $this->stream ?? throw new \RuntimeException('POP3 connection broken in command');
+    }
+
+    private function close(): void
+    {
+        if ($this->stream !== null) {
+            fclose($this->stream);
+            $this->stream = null;
+        }
     }
 }
