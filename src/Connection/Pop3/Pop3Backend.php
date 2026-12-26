@@ -33,7 +33,7 @@ final class Pop3Backend implements ConnectionBackend
 {
     private const UID_MODE = UidMode::Uid;
 
-    /** What a message with no Date: header c-client can read is dated: POP3 has no INTERNALDATE. */
+    /** What a message with no date c-client has read is dated: POP3 has no INTERNALDATE. */
     private const NO_INTERNAL_DATE = ' 1-Jan-1970 00:00:00 +0000';
 
     /** The flags mail_parse_flags() knows, by their lowercase name. */
@@ -262,19 +262,20 @@ final class Pop3Backend implements ConnectionBackend
         $missing = $this->messages->withoutSortKeys($msgnos, $criterion);
 
         if ($missing !== []) {
+            // Before eachSummary() parses the envelopes: c-client sorts by
+            // header lines and gives no message a date in doing so.
+            $arrivals = array_map($this->arrivalDate(...), $this->uids($missing));
+
             if ($criterion->needsEnvelope()) {
-                $this->eachSummary($missing, UidMode::Msgno, function (int $msgno, MessageSummary $summary): void {
+                $this->eachSummary($missing, UidMode::Msgno, function (int $msgno, MessageSummary $summary) use ($arrivals): void {
                     $this->messages->learnSortKeys(
                         $msgno,
-                        SortKeys::withEnvelope($summary->envelope, $summary->internalDate, $summary->size),
+                        SortKeys::withEnvelope($summary->envelope, $arrivals[$msgno], $summary->size),
                     );
                 });
             } else {
-                foreach ($this->fetch(['INTERNALDATE', 'RFC822.SIZE'], $missing, null, UidMode::Msgno) as $msgno => $message) {
-                    $this->messages->learnSortKeys(
-                        $msgno,
-                        SortKeys::fast((string) $message['INTERNALDATE'], (int) $message['RFC822.SIZE']),
-                    );
+                foreach ($this->fetch(['RFC822.SIZE'], $missing, null, UidMode::Msgno) as $msgno => $size) {
+                    $this->messages->learnSortKeys($msgno, SortKeys::fast($arrivals[$msgno], (int) $size));
                 }
             }
         }
@@ -446,6 +447,16 @@ final class Pop3Backend implements ConnectionBackend
         }
 
         return $date->toInternalDate();
+    }
+
+    /**
+     * mail_sort_loadcache() never fetches a date from a driver that has none
+     * (DR_NOINTDATE): a message sorts by the one it was given when its
+     * envelope was read, and the rest all sort alike.
+     */
+    private function arrivalDate(int $uid): string
+    {
+        return ($this->headerCache[$uid] ?? null)?->hasEnvelope() ? $this->internalDate($uid) : self::NO_INTERNAL_DATE;
     }
 
     /**
