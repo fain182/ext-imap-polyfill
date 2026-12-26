@@ -51,12 +51,12 @@ final class NetworkFailuresTest extends TestCase
     }
 
     /**
-     * @return array<string, array{'imap'|'pop3', string|false, list<string>|false, list<string>}>
+     * @return array<string, array{'imap'|'pop3', string, list<string>|false, list<string>}>
      */
     public static function interruptedMessages(): array
     {
         return [
-            'imap' => ['imap', false, ['Server closed the connection (EOF)'], ['Connection is closed']],
+            'imap' => ['imap', '', ['Server closed the connection (EOF)'], ['Connection is closed']],
             'pop3' => ['pop3', "First line of one\r\n", false, ['POP3 connection broken in command']],
         ];
     }
@@ -67,24 +67,24 @@ final class NetworkFailuresTest extends TestCase
      * @param list<string> $nextErrors
      */
     #[DataProvider('interruptedMessages')]
-    public function test_a_connection_closed_in_the_middle_of_a_message(string $protocol, string|false $body, array|false $errors, array $nextErrors): void
+    public function test_a_connection_closed_in_the_middle_of_a_message(string $protocol, string $body, array|false $errors, array $nextErrors): void
     {
         $connection = $this->openMailbox($protocol, 'close');
 
         $this->assertSame($body, imap_body($connection, 1));
         $this->assertSame($errors, imap_errors());
 
-        $this->assertFalse(imap_body($connection, 2));
+        $this->assertSame('', imap_body($connection, 2));
         $this->assertSame($nextErrors, imap_errors());
     }
 
     /**
-     * @return array<string, array{'imap'|'pop3', string|false, list<string>|false, list<string>}>
+     * @return array<string, array{'imap'|'pop3', string, list<string>|false, list<string>}>
      */
     public static function stalledMessages(): array
     {
         return [
-            'imap' => ['imap', false, ['Stream timed out, no response'], ['Connection is closed']],
+            'imap' => ['imap', '', ['Stream timed out, no response'], ['Connection is closed']],
             'pop3' => ['pop3', "First line of one\r\n", false, ['POP3 connection broken in command']],
         ];
     }
@@ -98,7 +98,7 @@ final class NetworkFailuresTest extends TestCase
      * @param list<string> $nextErrors
      */
     #[DataProvider('stalledMessages')]
-    public function test_the_late_rest_of_a_message_is_not_taken_for_the_next_one(string $protocol, string|false $body, array|false $errors, array $nextErrors): void
+    public function test_the_late_rest_of_a_message_is_not_taken_for_the_next_one(string $protocol, string $body, array|false $errors, array $nextErrors): void
     {
         imap_timeout(IMAP_READTIMEOUT, 1);
         $connection = $this->openMailbox($protocol, 'stall');
@@ -108,38 +108,35 @@ final class NetworkFailuresTest extends TestCase
 
         $this->server?->sendTheRest();
 
-        $this->assertFalse(imap_body($connection, 2));
+        $this->assertSame('', imap_body($connection, 2));
         $this->assertSame($nextErrors, imap_errors());
     }
 
     /**
-     * @return array<string, array{'imap'|'pop3', int, list<string>|false}>
+     * @return array<string, array{'imap'|'pop3', int}>
      */
     public static function idleSessions(): array
     {
-        $pop3Errors = ['POP3 connection closed unexpectedly'];
-
         return [
-            'imap' => ['imap', 0, false],
-            'imap, expunging' => ['imap', CL_EXPUNGE, false],
-            'pop3' => ['pop3', 0, $pop3Errors],
-            'pop3, expunging' => ['pop3', CL_EXPUNGE, $pop3Errors],
+            'imap' => ['imap', 0],
+            'imap, expunging' => ['imap', CL_EXPUNGE],
+            'pop3' => ['pop3', 0],
+            'pop3, expunging' => ['pop3', CL_EXPUNGE],
         ];
     }
 
     /**
      * @param 'imap'|'pop3' $protocol
-     * @param list<string>|false $pingErrors
      */
     #[DataProvider('idleSessions')]
-    public function test_ping_and_close_after_the_server_hung_up(string $protocol, int $flags, array|false $pingErrors): void
+    public function test_ping_and_close_after_the_server_hung_up(string $protocol, int $flags): void
     {
         $connection = $this->openMailbox($protocol, 'close');
         imap_delete($connection, '1');
         $this->server?->hangUp();
 
         $this->assertFalse(imap_ping($connection));
-        $this->assertSame($pingErrors, imap_errors());
+        $this->assertFalse(imap_errors());
 
         $this->assertTrue(imap_close($connection, $flags));
         $this->assertFalse(imap_errors());

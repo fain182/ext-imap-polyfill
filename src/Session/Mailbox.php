@@ -599,11 +599,14 @@ final class Mailbox
             throw new \ValueError('imap_body(): Argument #3 ($flags) must be a bitmask of FT_UID, FT_PEEK, and FT_INTERNAL');
         }
 
+        // php_imap.c answers an empty string whenever mail_fetchtext_full()
+        // came back with no text, a lost connection included.
         return $this->fetchItem(
             $messageNum,
             self::bodyItem('TEXT', $flags),
             UidMode::fromFlags($flags, FT_UID),
             'imap_body',
+            '',
         );
     }
 

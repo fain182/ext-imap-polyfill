@@ -3,6 +3,7 @@
 namespace ImapPolyfill\Connection\Pop3;
 
 use ImapPolyfill\Connection\CommandFailedException;
+use ImapPolyfill\Connection\ConnectionClosedException;
 use ImapPolyfill\Support\CommandArgument;
 use ImapPolyfill\Support\Diagnostics;
 
@@ -407,15 +408,15 @@ final class Pop3Protocol
         if ($line === false) {
             $this->close();
 
-            throw new \RuntimeException('POP3 connection closed unexpectedly');
+            throw new ConnectionClosedException('POP3 connection closed unexpectedly');
         }
 
         if (!str_ends_with($line, "\n")) {
             $this->close();
 
-            throw new \RuntimeException(strlen($line) === self::MAX_STATUS_LINE
-                ? 'POP3 status line too long'
-                : 'POP3 connection closed unexpectedly');
+            throw strlen($line) === self::MAX_STATUS_LINE
+                ? new \RuntimeException('POP3 status line too long')
+                : new ConnectionClosedException('POP3 connection closed unexpectedly');
         }
 
         return rtrim($line, "\r\n");
@@ -432,7 +433,7 @@ final class Pop3Protocol
      */
     private function stream()
     {
-        return $this->stream ?? throw new \RuntimeException('POP3 connection broken in command');
+        return $this->stream ?? throw new ConnectionClosedException('POP3 connection broken in command');
     }
 
     private function close(): void
