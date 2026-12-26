@@ -71,9 +71,12 @@ final class Protocol implements ConnectionBackend
             $connection->loginAnonymous(gethostname() ?: 'localhost');
         } else {
             $credentials->assertPlaintextLoginAllowed($connection->capabilities());
-            LoginTrials::attempt(static function () use ($connection, $credentials): void {
-                $connection->login($credentials->user, $credentials->password);
-            });
+            LoginTrials::attempt(
+                static function () use ($connection, $credentials): void {
+                    $connection->login($credentials->user, $credentials->password);
+                },
+                static fn (): bool => $connection->hasSaidGoodbye(),
+            );
         }
 
         // c-client clears its capability cache across authentication:

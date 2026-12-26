@@ -24,18 +24,23 @@ final class LoginTrials
     /**
      * Sends the login until the server accepts it or the trials run out,
      * the loop of imap_login() (imap4r1.c) and pop3_auth()'s USER/PASS
-     * branch (pop3.c). Only a refusal is tried again; anything else ends
-     * the loop where it happens. A server that hangs up on a refusal, as
-     * one counting failures does, has given its answer already: the next
-     * trial finding the socket gone is that refusal, not a network fault.
+     * branch (pop3.c). Each trial that fails is logged with what it was
+     * answered, "Too many login failures" follows the one that was the
+     * last allowed, and the loop goes on only while there is a connection
+     * to try on: not after one that broke, whose answer is the text the
+     * break is reported with, and not after a server that said BYE.
+     *
+     * A connection lost before any refusal is not a login refused, and
+     * leaves as the failure it is.
      *
      * @param \Closure(): void $login
+     * @param (\Closure(): bool)|null $hasServerLeft whether the server announced it is closing
      *
-     * @throws LoginRefused when every trial was refused, or the server hung up on one
+     * @throws LoginRefused
      */
-    public static function attempt(#[\SensitiveParameter] \Closure $login): void
+    public static function attempt(#[\SensitiveParameter] \Closure $login, ?\Closure $hasServerLeft = null): void
     {
-        $refusals = [];
+        $answers = [];
 
         while (true) {
             try {
@@ -43,13 +48,21 @@ final class LoginTrials
 
                 return;
             } catch (CommandFailedException $e) {
-                $refusals[] = $e->getMessage();
-            } catch (ConnectionClosedException $e) {
-                throw $refusals === [] ? $e : new LoginRefused($refusals, false);
+                $answers[] = $e->getMessage();
+                $connected = $hasServerLeft === null || !$hasServerLeft();
+            } catch (\RuntimeException $e) {
+                if ($answers === []) {
+                    throw $e;
+                }
+
+                $answers[] = $e->getMessage();
+                $connected = false;
             }
 
-            if (count($refusals) >= self::$limit) {
-                throw new LoginRefused($refusals);
+            $exhausted = count($answers) >= self::$limit;
+
+            if ($exhausted || !$connected) {
+                throw new LoginRefused($answers, $exhausted);
             }
         }
     }

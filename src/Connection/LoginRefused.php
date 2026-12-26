@@ -3,22 +3,21 @@
 namespace ImapPolyfill\Connection;
 
 /**
- * A login the server refused for good. c-client logs each refusal as it
- * comes and a last line once the trials are spent, so the error stack holds
- * one entry per trial and that line after them: messages() is all of it, in
- * order. A server that hangs up before the trials are spent ends the loop
- * there, and the refusals logged so far are all there is.
+ * A login the server refused for good. c-client logs the answer to each
+ * trial as it comes, and a last line if the trials are spent: messages() is
+ * all of it, in the order the error stack holds it.
  */
 final class LoginRefused extends \RuntimeException
 {
     private const EXHAUSTED = 'Too many login failures';
 
     /**
-     * @param non-empty-list<string> $refusals the server's text for each trial
+     * @param non-empty-list<string> $answers what each trial was answered with
+     * @param bool $exhausted whether the last of them was the last trial allowed
      */
-    public function __construct(private readonly array $refusals, private readonly bool $exhausted = true)
+    public function __construct(private readonly array $answers, private readonly bool $exhausted)
     {
-        parent::__construct($exhausted ? self::EXHAUSTED : $refusals[count($refusals) - 1]);
+        parent::__construct($exhausted ? self::EXHAUSTED : $answers[count($answers) - 1]);
     }
 
     /**
@@ -26,6 +25,6 @@ final class LoginRefused extends \RuntimeException
      */
     public function messages(): array
     {
-        return $this->exhausted ? [...$this->refusals, self::EXHAUSTED] : $this->refusals;
+        return $this->exhausted ? [...$this->answers, self::EXHAUSTED] : $this->answers;
     }
 }

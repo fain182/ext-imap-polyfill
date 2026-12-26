@@ -10,26 +10,71 @@ use PHPUnit\Framework\TestCase;
 
 class LoginTrialsTest extends TestCase
 {
+    private const BROKEN = '[CLOSED] IMAP connection broken (server response)';
+
+    protected function setUp(): void
+    {
+        LoginTrials::limitTo(3);
+    }
+
     protected function tearDown(): void
     {
         LoginTrials::limitTo(3);
     }
 
-    public function test_a_server_that_hangs_up_on_a_refusal_has_refused(): void
+    /**
+     * @param list<\Throwable> $answers one per trial, in order
+     *
+     * @return list<string>
+     */
+    private function refusedWith(array $answers, ?\Closure $hasServerLeft = null): array
     {
-        $answers = [
-            new CommandFailedException('NO', '[AUTHENTICATIONFAILED] Invalid credentials'),
-            new ConnectionClosedException('Server closed the connection (EOF)'),
-        ];
-
         try {
             LoginTrials::attempt(static function () use (&$answers): void {
-                throw array_shift($answers);
-            });
-            $this->fail('Expected the login to be refused.');
+                throw array_shift($answers) ?? new \LogicException('The login was tried once more than the script allows.');
+            }, $hasServerLeft);
         } catch (LoginRefused $e) {
-            $this->assertSame(['[AUTHENTICATIONFAILED] Invalid credentials'], $e->messages());
+            return $e->messages();
         }
+
+        $this->fail('Expected the login to be refused.');
+    }
+
+    public function test_a_connection_that_breaks_after_a_refusal_is_logged_after_it(): void
+    {
+        $this->assertSame(
+            ['[AUTHENTICATIONFAILED] Invalid credentials', self::BROKEN],
+            $this->refusedWith([
+                new CommandFailedException('NO', '[AUTHENTICATIONFAILED] Invalid credentials'),
+                new ConnectionClosedException(self::BROKEN),
+            ]),
+        );
+    }
+
+    public function test_a_read_that_times_out_after_a_refusal_is_logged_after_it(): void
+    {
+        $this->assertSame(
+            ['Invalid credentials', self::BROKEN],
+            $this->refusedWith([new CommandFailedException('NO', 'Invalid credentials'), new \RuntimeException(self::BROKEN)]),
+        );
+    }
+
+    public function test_a_break_on_the_last_trial_allowed_is_followed_by_the_line_that_says_so(): void
+    {
+        LoginTrials::limitTo(2);
+
+        $this->assertSame(
+            ['Invalid credentials', self::BROKEN, 'Too many login failures'],
+            $this->refusedWith([new CommandFailedException('NO', 'Invalid credentials'), new ConnectionClosedException(self::BROKEN)]),
+        );
+    }
+
+    public function test_a_server_that_said_goodbye_is_not_tried_again(): void
+    {
+        $this->assertSame(
+            ['Invalid credentials'],
+            $this->refusedWith([new CommandFailedException('NO', 'Invalid credentials')], static fn (): bool => true),
+        );
     }
 
     public function test_a_connection_lost_before_any_answer_is_a_lost_connection(): void
@@ -37,7 +82,7 @@ class LoginTrialsTest extends TestCase
         $this->expectException(ConnectionClosedException::class);
 
         LoginTrials::attempt(static function (): void {
-            throw new ConnectionClosedException('Server closed the connection (EOF)');
+            throw new ConnectionClosedException(self::BROKEN);
         });
     }
 
@@ -45,13 +90,9 @@ class LoginTrialsTest extends TestCase
     {
         LoginTrials::limitTo(2);
 
-        try {
-            LoginTrials::attempt(static function (): void {
-                throw new CommandFailedException('NO', 'Invalid credentials');
-            });
-            $this->fail('Expected the login to be refused.');
-        } catch (LoginRefused $e) {
-            $this->assertSame(['Invalid credentials', 'Invalid credentials', 'Too many login failures'], $e->messages());
-        }
+        $this->assertSame(
+            ['Invalid credentials', 'Invalid credentials', 'Too many login failures'],
+            $this->refusedWith([new CommandFailedException('NO', 'Invalid credentials'), new CommandFailedException('NO', 'Invalid credentials')]),
+        );
     }
 }
