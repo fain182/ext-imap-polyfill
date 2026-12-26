@@ -40,12 +40,11 @@ final class Pop3SearchFoldingTest extends TestCase
     private static function bodyContains(string $body, string $term): bool
     {
         return Pop3SearchEvaluator::matches(
-            SearchProgram::parse('BODY "'.$term.'"'),
+            Pop3SearchEvaluator::getCriteriaInSearchOrder(SearchProgram::parse('BODY "'.$term.'"')),
             static fn () => throw new \LogicException('BODY read the header'),
             static fn (): array => [$body],
             [],
             null,
-            'localhost',
         );
     }
 }
