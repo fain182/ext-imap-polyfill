@@ -166,15 +166,15 @@ final class MailboxHierarchy
     }
 
     /**
-     * The folder name to send for $mailbox, or null where its "{host}"
-     * prefix is one c-client refuses. mail_valid() logs that refusal only
+     * The folder name to send for $mailbox, or null where it is a name
+     * c-client refuses: a "{host}" prefix no driver takes, or none at all. mail_valid() logs that refusal only
      * when its caller names a purpose; mail_create() and the new name of
      * mail_rename() give none, and fail silently.
      */
     private function folderName(string $mailbox, ?string $purpose): ?string
     {
         try {
-            return MailboxReference::parse($mailbox, $this->service())->bareReference;
+            return MailboxReference::ofFolder($mailbox, $this->service())->bareReference;
         } catch (MalformedSpec) {
             if ($purpose !== null) {
                 ErrorStack::push(MalformedSpec::of($mailbox, $purpose)->getMessage());

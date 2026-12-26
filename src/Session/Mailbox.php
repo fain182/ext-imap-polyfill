@@ -769,7 +769,7 @@ final class Mailbox
         $this->connection->ensureOpen();
 
         try {
-            $folderName = MailboxReference::parse($folder, Service::from($this->connection->backend()->driverName()))->bareReference;
+            $folderName = MailboxReference::ofFolder($folder, Service::from($this->connection->backend()->driverName()))->bareReference;
         } catch (MalformedSpec) {
             ErrorStack::push(MalformedSpec::of($folder, 'append to mailbox')->getMessage());
 

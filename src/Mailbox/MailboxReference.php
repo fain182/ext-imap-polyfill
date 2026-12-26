@@ -31,6 +31,25 @@ final class MailboxReference
      * @throws MalformedSpec when the name starts with "{" and is not a spec
      *                       for that service
      */
+    /**
+     * The name of one folder to act on, where parse() also reads the
+     * reference and pattern of a listing. mail_valid() asks every driver
+     * for it, and a name with no "{" is one for the local drivers: they
+     * look for a file, find none, and the operation fails with "no such
+     * mailbox" before anything is sent. INBOX is the one name they all
+     * take, and it comes back to the stream's own driver.
+     *
+     * @throws MalformedSpec
+     */
+    public static function ofFolder(string $name, Service $service): self
+    {
+        if (!str_starts_with($name, '{') && strcasecmp($name, 'INBOX') !== 0) {
+            throw MalformedSpec::of($name);
+        }
+
+        return self::parse($name, $service);
+    }
+
     public static function parse(string $reference, Service $service): self
     {
         if (!str_starts_with($reference, '{')) {

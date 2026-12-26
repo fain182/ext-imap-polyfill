@@ -101,4 +101,32 @@ class ImapMailboxManagementTest extends GreenmailTestCase
         ], imap_errors());
         $this->assertSame([self::mailboxSpec($folderName)], imap_list($connection, self::mailboxSpec(''), $folderName.'*'));
     }
+
+    /**
+     * A name with no "{host}" in front is one for c-client's local drivers,
+     * not for the server the connection is on: the folder of that name
+     * there is left alone.
+     */
+    public function test_a_name_without_a_host_is_not_the_folder_on_the_server(): void
+    {
+        $folderName = 'BareNameBox'.uniqid();
+        $this->makeFolder($folderName);
+        $connection = imap_open(self::mailboxSpec('INBOX'), self::user(), self::password());
+        imap_errors();
+
+        $this->assertFalse(imap_deletemailbox($connection, $folderName));
+        $this->assertFalse(imap_renamemailbox($connection, $folderName, self::mailboxSpec($folderName.'Renamed')));
+        $this->assertFalse(imap_subscribe($connection, $folderName));
+        $this->assertFalse(imap_status($connection, $folderName, SA_MESSAGES));
+        $this->assertFalse(imap_append($connection, $folderName, "Subject: x\r\n\r\nBody\r\n"));
+        $this->assertSame([
+            "Can't delete mailbox {$folderName}: no such mailbox",
+            "Can't rename mailbox {$folderName}: no such mailbox",
+            "Can't subscribe to mailbox {$folderName}: no such mailbox",
+            "Can't get status of mailbox {$folderName}: no such mailbox",
+            "Can't append to mailbox {$folderName}: no such mailbox",
+        ], imap_errors());
+        $this->assertSame([self::mailboxSpec($folderName)], imap_list($connection, self::mailboxSpec(''), $folderName.'*'));
+        $this->assertSame(0, imap_status($connection, self::mailboxSpec($folderName), SA_MESSAGES)->messages);
+    }
 }
