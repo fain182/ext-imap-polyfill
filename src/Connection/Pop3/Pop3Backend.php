@@ -252,7 +252,7 @@ final class Pop3Backend implements ConnectionBackend
                 $message['FLAGS'],
                 $message['INTERNALDATE'],
                 (int) $message['RFC822.SIZE'],
-                $this->header((int) $message['UID'])->getEnvelope($this->host),
+                $this->header((int) $message['UID'])->getEnvelope(),
             ));
         }
     }
@@ -295,7 +295,7 @@ final class Pop3Backend implements ConnectionBackend
 
         $ids = [];
         foreach ($this->messages->uidTable()->byMsgno() as $msgno => $uid) {
-            if (Pop3SearchEvaluator::matches($program, fn (): RawMessage => $this->header($uid), fn (bool $headers): array => $this->readBodyTexts($uid, $headers), $this->flags[$uid] ?? [], $charset, $this->host)) {
+            if (Pop3SearchEvaluator::matches($program, fn (): RawMessage => $this->header($uid), fn (bool $headers): array => $this->readBodyTexts($uid, $headers), $this->flags[$uid] ?? [], $charset)) {
                 $ids[] = $uidMode === self::UID_MODE ? $uid : $msgno;
             }
         }

@@ -259,6 +259,22 @@ final class Pop3MailboxTest extends GreenmailTestCase
         imap_close($connection);
     }
 
+    /** What cron writes, with no host for the server's own to stand in for. */
+    public function test_an_address_without_a_host_is_given_the_missing_host_name(): void
+    {
+        $marker = 'Pop3Cron'.uniqid();
+        $count = $this->seedPop3("Subject: {$marker}\r\nFrom: root (Cron Daemon)\r\nTo: root\r\n\r\nBody\r\n");
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $overview = imap_fetch_overview($connection, (string) $count)[0];
+        $this->assertSame('Cron Daemon <root@".MISSING-HOST-NAME.">', $overview->from);
+        $this->assertSame('root@".MISSING-HOST-NAME."', $overview->to);
+        $this->assertSame('.MISSING-HOST-NAME.', imap_headerinfo($connection, $count)->from[0]->host);
+        $this->assertSame([$count], imap_search($connection, "SUBJECT {$marker} FROM \"MISSING-HOST\""));
+
+        imap_close($connection);
+    }
+
     /** The envelope is parsed once, so its complaint is logged once. */
     public function test_a_search_logs_a_malformed_address_once(): void
     {

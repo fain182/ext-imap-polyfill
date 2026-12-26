@@ -33,12 +33,11 @@ final class Pop3SearchEvaluator
      *                                               for those
      * @param SearchCharset|null $charset what the terms are written in; none
      *                                    named leaves them as they are
-     * @param string $defaultHost the host of an address written without one
      */
-    public static function matches(SearchProgram $program, \Closure $header, \Closure $bodyTexts, array $flags, ?SearchCharset $charset, string $defaultHost): bool
+    public static function matches(SearchProgram $program, \Closure $header, \Closure $bodyTexts, array $flags, ?SearchCharset $charset): bool
     {
         foreach ($program->criteria as $criterion) {
-            if (!self::matchesCriterion($criterion, $header, $bodyTexts, $flags, $charset, $defaultHost)) {
+            if (!self::matchesCriterion($criterion, $header, $bodyTexts, $flags, $charset)) {
                 return false;
             }
         }
@@ -67,7 +66,7 @@ final class Pop3SearchEvaluator
                 return $part;
             }
 
-            if (!self::matchesCriterion($criterion, $unread, $unread, $flags, null, '')) {
+            if (!self::matchesCriterion($criterion, $unread, $unread, $flags, null)) {
                 return MessagePart::None;
             }
         }
@@ -98,7 +97,7 @@ final class Pop3SearchEvaluator
      * @param \Closure(bool): list<string> $bodyTexts
      * @param string[] $flags
      */
-    private static function matchesCriterion(SearchCriterion $criterion, \Closure $header, \Closure $bodyTexts, array $flags, ?SearchCharset $charset, string $defaultHost): bool
+    private static function matchesCriterion(SearchCriterion $criterion, \Closure $header, \Closure $bodyTexts, array $flags, ?SearchCharset $charset): bool
     {
         $argument = $criterion->argument ?? '';
         // utf8_searchpgm() converts the address, subject, body and text
@@ -129,11 +128,11 @@ final class Pop3SearchEvaluator
             SearchKey::New => !in_array('\\Seen', $flags, true),
             SearchKey::Old => false,
 
-            SearchKey::Bcc => self::addressMatch($header()->getEnvelope($defaultHost)->bcc(), $term),
-            SearchKey::Cc => self::addressMatch($header()->getEnvelope($defaultHost)->cc(), $term),
-            SearchKey::From => self::addressMatch($header()->getEnvelope($defaultHost)->from(), $term),
-            SearchKey::To => self::addressMatch($header()->getEnvelope($defaultHost)->to(), $term),
-            SearchKey::Subject => self::headerMatch($header()->getEnvelope($defaultHost)->subject, $term),
+            SearchKey::Bcc => self::addressMatch($header()->getEnvelope()->bcc(), $term),
+            SearchKey::Cc => self::addressMatch($header()->getEnvelope()->cc(), $term),
+            SearchKey::From => self::addressMatch($header()->getEnvelope()->from(), $term),
+            SearchKey::To => self::addressMatch($header()->getEnvelope()->to(), $term),
+            SearchKey::Subject => self::headerMatch($header()->getEnvelope()->subject, $term),
             SearchKey::Body => self::containedInAny($bodyTexts(false), $term),
             // mail_search_text() reads the header through utf8_mime2text()
             // before it goes on to the body.

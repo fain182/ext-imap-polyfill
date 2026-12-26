@@ -2,6 +2,7 @@
 
 namespace ImapPolyfill\Connection\Pop3;
 
+use ImapPolyfill\Address\Address;
 use ImapPolyfill\Message\Envelope;
 use ImapPolyfill\Message\RawHeaderFields;
 
@@ -71,8 +72,8 @@ final class RawMessage
      * Built once, as c-client keeps the ENVELOPE in the message cache: what
      * a malformed address list logs is logged the first time only.
      */
-    public function getEnvelope(string $defaultHost): Envelope
+    public function getEnvelope(): Envelope
     {
-        return $this->envelope ??= Envelope::fromHeader($this->headerBlock, $defaultHost);
+        return $this->envelope ??= Envelope::fromHeader($this->headerBlock, Address::MISSING_HOST);
     }
 }

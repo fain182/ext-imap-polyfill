@@ -16,6 +16,9 @@ final class Address
     /** c-client's errhst: the host it writes where a real one is missing. */
     private const ERROR_HOST = '.SYNTAX-ERROR.';
 
+    /** c-client's BADHOST: the host of a POP3 envelope's address, or of a message id, written without one. */
+    public const MISSING_HOST = '.MISSING-HOST-NAME.';
+
     private function __construct(
         public readonly ?string $mailbox,
         public readonly ?string $host,
