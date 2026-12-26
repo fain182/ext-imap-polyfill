@@ -74,6 +74,12 @@ final class RawMessage
      */
     public function getEnvelope(): Envelope
     {
-        return $this->envelope ??= Envelope::fromHeader($this->headerBlock, Address::MISSING_HOST);
+        return $this->envelope ?? $this->parseEnvelope();
+    }
+
+    /** Parses the envelope even where there is one, and logs again what is malformed in it. */
+    public function parseEnvelope(): Envelope
+    {
+        return $this->envelope = Envelope::fromHeader($this->headerBlock, Address::MISSING_HOST);
     }
 }

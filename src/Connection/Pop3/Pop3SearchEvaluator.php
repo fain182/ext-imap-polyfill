@@ -21,6 +21,7 @@ use ImapPolyfill\Mime\MimeText;
 final class Pop3SearchEvaluator
 {
     /**
+     * @param list<SearchCriterion> $criteria getCriteriaInSearchOrder()'s
      * @param \Closure(): RawMessage $header the message's header, asked for
      *                                     only by the criteria that read it,
      *                                     as mail_search_msg() reads nothing
@@ -34,9 +35,9 @@ final class Pop3SearchEvaluator
      * @param SearchCharset|null $charset what the terms are written in; none
      *                                    named leaves them as they are
      */
-    public static function matches(SearchProgram $program, \Closure $header, \Closure $bodyTexts, array $flags, ?SearchCharset $charset): bool
+    public static function matches(array $criteria, \Closure $header, \Closure $bodyTexts, array $flags, ?SearchCharset $charset): bool
     {
-        foreach ($program->criteria as $criterion) {
+        foreach ($criteria as $criterion) {
             if (!self::matchesCriterion($criterion, $header, $bodyTexts, $flags, $charset)) {
                 return false;
             }
@@ -53,13 +54,15 @@ final class Pop3SearchEvaluator
      * reads the message is the only read that is certain, as a later one is
      * reached only where it matched.
      *
+     * @param list<SearchCriterion> $criteria getCriteriaInSearchOrder()'s, none of them
+     *                                        needing fast data
      * @param string[] $flags
      */
-    public static function reads(SearchProgram $program, array $flags): MessagePart
+    public static function reads(array $criteria, array $flags): MessagePart
     {
         $unread = static fn () => throw new \LogicException('A flag criterion read the message');
 
-        foreach ($program->criteria as $criterion) {
+        foreach ($criteria as $criterion) {
             $part = self::partReadFirstBy($criterion->key);
 
             if ($part !== MessagePart::None) {
@@ -72,6 +75,46 @@ final class Pop3SearchEvaluator
         }
 
         return MessagePart::None;
+    }
+
+    /**
+     * mail_search_msg() tests a program in its own order, whatever order it
+     * was written in: flags, dates and envelope fields, TEXT, BODY. It shows
+     * on the error stack, as a criterion that fails leaves the later ones
+     * nothing to parse, and so nothing to log.
+     *
+     * @return list<SearchCriterion>
+     */
+    public static function getCriteriaInSearchOrder(SearchProgram $program): array
+    {
+        $stage = static fn (SearchCriterion $criterion): int => match (true) {
+            $criterion->key === SearchKey::Body => 3,
+            $criterion->key === SearchKey::Text => 2,
+            self::partReadFirstBy($criterion->key) === MessagePart::Header => 1,
+            default => 0,
+        };
+
+        $criteria = $program->criteria;
+        usort($criteria, static fn (SearchCriterion $a, SearchCriterion $b): int => $stage($a) <=> $stage($b));
+
+        return $criteria;
+    }
+
+    /**
+     * Whether mail_search_msg() has to "fetch fast data" first: the date of
+     * a message, which it does for all of them and before testing a flag.
+     *
+     * @param list<SearchCriterion> $criteria
+     */
+    public static function needsFastData(array $criteria): bool
+    {
+        foreach ($criteria as $criterion) {
+            if ($criterion->key->takesDate()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** TEXT reads the header first, and the body only where the header did not match. */
@@ -140,7 +183,7 @@ final class Pop3SearchEvaluator
                 || self::containedInAny($bodyTexts(true), $term),
 
             SearchKey::Before, SearchKey::On,
-            SearchKey::Since => self::dateMatch($criterion->key, $header()->getHeaders()['date'] ?? null, $argument),
+            SearchKey::Since => self::dateMatch($criterion->key, $header()->getEnvelope()->date, $argument),
         };
     }
 

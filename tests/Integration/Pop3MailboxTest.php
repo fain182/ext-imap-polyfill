@@ -293,6 +293,78 @@ final class Pop3MailboxTest extends GreenmailTestCase
         imap_close($connection);
     }
 
+    /**
+     * One entry per envelope parse, each logging the two malformed
+     * addresses. A date reads every envelope before the flags are looked at,
+     * a body parses it anew, and a TEXT found in the header parses nothing.
+     *
+     * @return array<string, array{string, int}>
+     */
+    public static function searchesOverAMalformedAddress(): array
+    {
+        return [
+            'date' => ['SINCE "1-Jan-2020"', 1],
+            'body' => ['BODY "MARKERbody"', 1],
+            'subject' => ['SUBJECT "MARKER"', 1],
+            'text in the header' => ['TEXT "MARKER"', 0],
+            'text in the body' => ['TEXT "MARKERbody"', 1],
+            'flag' => ['UNSEEN', 0],
+            'date after a flag that fails' => ['SEEN SINCE "1-Jan-2020"', 1],
+            'subject before a flag that fails' => ['SUBJECT "MARKER" SEEN', 0],
+            'date and body' => ['SINCE "1-Jan-2020" BODY "MARKERbody"', 2],
+            'body before a subject' => ['BODY "MARKERbody" SUBJECT "MARKER"', 2],
+            'body before a subject that fails' => ['BODY "MARKERbody" SUBJECT "MARKERbody"', 1],
+        ];
+    }
+
+    #[DataProvider('searchesOverAMalformedAddress')]
+    public function test_a_search_logs_a_malformed_address_each_time_the_envelope_is_parsed(string $criteria, int $parses): void
+    {
+        $marker = 'Pop3Log'.uniqid();
+        $this->seedPop3(
+            "Date: Mon, 1 Jan 2024 10:00:00 +0000\r\nSubject: {$marker}\r\n"
+            ."From: Mail {$marker} <>\r\nTo: a@x.org {$marker}@x.org\r\n\r\n{$marker}body\r\n"
+        );
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        imap_errors();
+
+        imap_search($connection, str_replace('MARKER', $marker, $criteria));
+
+        $complaints = [
+            "Must use comma to separate addresses: {$marker} <>",
+            "Must use comma to separate addresses: {$marker}@x.org",
+        ];
+        $this->assertSame(
+            $parses === 0 ? [] : array_merge(...array_fill(0, $parses, $complaints)),
+            array_values(array_intersect(imap_errors() ?: [], $complaints)),
+        );
+
+        imap_close($connection);
+    }
+
+    /** Parsing the body parses the envelope with it, one already read included. */
+    public function test_reading_the_structure_logs_a_malformed_address_again(): void
+    {
+        $marker = 'Pop3Struct'.uniqid();
+        $count = $this->seedPop3("Subject: {$marker}\r\nTo: a@x.org {$marker}@x.org\r\n\r\nBody\r\n");
+        $countComplaints = static function (callable $read) use ($marker): int {
+            $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+            imap_errors();
+            $read($connection);
+            $errors = imap_errors() ?: [];
+            imap_close($connection);
+
+            return count(array_keys($errors, "Must use comma to separate addresses: {$marker}@x.org", true));
+        };
+
+        $this->assertSame(1, $countComplaints(static fn ($connection) => imap_fetchstructure($connection, $count)));
+        $this->assertSame(1, $countComplaints(static fn ($connection) => imap_fetchbody($connection, $count, '1')));
+        $this->assertSame(2, $countComplaints(static function ($connection) use ($count): void {
+            imap_headerinfo($connection, $count);
+            imap_fetchstructure($connection, $count);
+        }));
+    }
+
     public function test_a_search_folds_case_beyond_ascii(): void
     {
         $marker = 'Pop3Fold'.uniqid();

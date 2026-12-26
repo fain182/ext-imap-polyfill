@@ -288,19 +288,41 @@ final class Pop3Backend implements ConnectionBackend
         // checks it before its loop.
         $charset = $charset === null ? null : SearchCharset::named($charset);
 
-        $this->readAhead(array_values(array_filter(
-            $this->messages->uidTable()->uids(),
-            fn (int $uid): bool => Pop3SearchEvaluator::reads($program, $this->flags[$uid] ?? []) === MessagePart::Header,
-        )));
+        $criteria = Pop3SearchEvaluator::getCriteriaInSearchOrder($program);
+        $uids = $this->messages->uidTable()->uids();
+
+        if (Pop3SearchEvaluator::needsFastData($criteria)) {
+            $this->fetchFast($uids);
+        } else {
+            $this->readAhead(array_values(array_filter(
+                $uids,
+                fn (int $uid): bool => Pop3SearchEvaluator::reads($criteria, $this->flags[$uid] ?? []) === MessagePart::Header,
+            )));
+        }
 
         $ids = [];
         foreach ($this->messages->uidTable()->byMsgno() as $msgno => $uid) {
-            if (Pop3SearchEvaluator::matches($program, fn (): RawMessage => $this->header($uid), fn (bool $headers): array => $this->readBodyTexts($uid, $headers), $this->flags[$uid] ?? [], $charset)) {
+            if (Pop3SearchEvaluator::matches($criteria, fn (): RawMessage => $this->header($uid), fn (bool $headers): array => $this->readBodyTexts($uid, $headers), $this->flags[$uid] ?? [], $charset)) {
                 $ids[] = $uidMode === self::UID_MODE ? $uid : $msgno;
             }
         }
 
         return $ids;
+    }
+
+    /**
+     * pop3_fetchfast(): a message's date is its envelope's, so every
+     * envelope not parsed yet is parsed, and its malformed addresses logged.
+     *
+     * @param list<int> $uids
+     */
+    private function fetchFast(array $uids): void
+    {
+        $this->readAhead($uids);
+
+        foreach ($uids as $uid) {
+            $this->header($uid)->getEnvelope();
+        }
     }
 
     /**
@@ -839,6 +861,11 @@ final class Pop3Backend implements ConnectionBackend
             if ($this->lastRetrUid !== $uid) {
                 return MimeBody::parse($message);
             }
+
+            // mail_fetch_structure() frees the envelope it has when the body
+            // is not parsed yet, and parses both: what a malformed address
+            // logs is logged again.
+            $this->header($uid)->parseEnvelope();
 
             $this->structureCache[$uid] = MimeBody::parse($message);
             $this->parsedLengths[$uid] = strlen($message->getRaw());
