@@ -5,7 +5,8 @@
 // from argv[4] on. The first message it is asked for stops right after
 // argv[3], and argv[2] says what follows: "close" hangs up, "stall" keeps the
 // rest back. Standard input carries the test's orders, each acknowledged with
-// a line once carried out, and its end is the end of this process.
+// a line once carried out, and its end is the end of this process. Over POP3 a
+// message with an "X-Locked:" header is refused to DELE.
 
 use ImapPolyfill\Support\Diagnostics;
 
@@ -85,7 +86,8 @@ $answerPop3 = static function (string $line) use ($client, $messages, $sendMessa
         'STAT' => '+OK '.count($messages).' '.strlen(implode('', $messages))."\r\n",
         'LIST' => "+OK\r\n{$sizes}.\r\n",
         'TOP' => "+OK\r\n".explode("\r\n\r\n", $messages[$words[1] - 1], 2)[0]."\r\n\r\n.\r\n",
-        'USER', 'PASS', 'NOOP', 'DELE', 'QUIT' => "+OK\r\n",
+        'DELE' => str_contains($messages[$words[1] - 1], 'X-Locked:') ? "-ERR locked\r\n" : "+OK\r\n",
+        'USER', 'PASS', 'NOOP', 'QUIT' => "+OK\r\n",
         default => "-ERR unexpected command: {$line}\r\n",
     });
 };

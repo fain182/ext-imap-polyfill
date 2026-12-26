@@ -2,6 +2,7 @@
 
 namespace ImapPolyfill\Connection\Pop3;
 
+use ImapPolyfill\Message\Envelope;
 use ImapPolyfill\Message\RawHeaderFields;
 
 /**
@@ -13,8 +14,6 @@ use ImapPolyfill\Message\RawHeaderFields;
  */
 final class RawMessage
 {
-    private readonly string $header;
-
     private readonly string $headerBlock;
 
     private readonly string $body;
@@ -22,29 +21,26 @@ final class RawMessage
     /** @var array<string, string>|null lazily parsed, memoized on first access */
     private ?array $fields = null;
 
+    private ?Envelope $envelope = null;
+
     public function __construct(private readonly string $raw)
     {
-        $pos = preg_match('/\r?\n\r?\n/', $raw, $m, PREG_OFFSET_CAPTURE) ? $m[0][1] : null;
+        // The header ends at the first empty CRLF line, which may be the
+        // very first one. A bare LF ends no line here.
+        $lastField = strpos($raw, "\r\n\r\n");
+        $headerSize = match (true) {
+            str_starts_with($raw, "\r\n") => 2,
+            $lastField === false => strlen($raw),
+            default => $lastField + 4,
+        };
 
-        if ($pos === null) {
-            $this->header = $raw;
-            $this->headerBlock = $raw;
-            $this->body = '';
-        } else {
-            $this->header = substr($raw, 0, $pos);
-            $this->headerBlock = substr($raw, 0, $pos + strlen($m[0][0]));
-            $this->body = substr($raw, $pos + strlen($m[0][0]));
-        }
+        $this->headerBlock = substr($raw, 0, $headerSize);
+        $this->body = substr($raw, $headerSize);
     }
 
     public function getRaw(): string
     {
         return $this->raw;
-    }
-
-    public function getRawHeader(): string
-    {
-        return $this->header;
     }
 
     /**
@@ -68,6 +64,15 @@ final class RawMessage
      */
     public function getHeaders(): array
     {
-        return $this->fields ??= RawHeaderFields::parse($this->header)->toArray();
+        return $this->fields ??= RawHeaderFields::parse($this->headerBlock)->toArray();
+    }
+
+    /**
+     * Built once, as c-client keeps the ENVELOPE in the message cache: what
+     * a malformed address list logs is logged the first time only.
+     */
+    public function getEnvelope(string $defaultHost): Envelope
+    {
+        return $this->envelope ??= Envelope::fromHeader($this->headerBlock, $defaultHost);
     }
 }

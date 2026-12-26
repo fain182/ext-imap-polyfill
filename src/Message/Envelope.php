@@ -162,6 +162,11 @@ final class Envelope
         return $this->addresses['cc'] ?? null;
     }
 
+    public function bcc(): ?AddressList
+    {
+        return $this->addresses['bcc'] ?? null;
+    }
+
     /**
      * _php_make_header_object(): every field in php_imap.c's order, each
      * address list preceded by its "*address" string rather than followed

@@ -3,6 +3,7 @@
 namespace ImapPolyfill\Tests\Integration;
 
 use ImapPolyfill\Tests\CapturesWarnings;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -231,6 +232,71 @@ final class Pop3MailboxTest extends GreenmailTestCase
         imap_close($connection);
     }
 
+    public function test_an_address_search_reads_the_parsed_list(): void
+    {
+        $marker = 'Pop3Addr'.uniqid();
+        $count = $this->seedPop3(
+            "Subject: {$marker}\r\n"
+            ."From: <bare@x.org>\r\n"
+            ."To: one@x.org\r\n"
+            ."To: two@x.org\r\n"
+            ."Cc: jane@y.org (Jane Roe)\r\n"
+            ."Bcc: a@x.org , =?UTF-8?Q?Jos=C3=A9?= <jose@x.org>\r\n"
+            ."\r\nBody\r\n"
+        );
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        $search = static fn (string $criteria): array|false => imap_search($connection, "SUBJECT {$marker} {$criteria}");
+
+        $this->assertSame([$count], $search('FROM "BARE@X.ORG"'));
+        $this->assertFalse($search('FROM "<bare"'));
+        $this->assertSame([$count], $search('TO "two@x.org"'));
+        $this->assertSame([$count], $search('CC "Jane Roe <jane"'));
+        // A bare comma joins the entries, and an encoded name behind one is
+        // no encoded word.
+        $this->assertSame([$count], $search('BCC "a@x.org,=?UTF-8?Q?Jos=C3=A9?= <jose"'));
+        $this->assertFalse($search("BCC \"Jos\u{e9}\""));
+
+        imap_close($connection);
+    }
+
+    /** The envelope is parsed once, so its complaint is logged once. */
+    public function test_a_search_logs_a_malformed_address_once(): void
+    {
+        $marker = 'Pop3Bad'.uniqid();
+        $count = $this->seedPop3("Subject: {$marker}\r\nTo: a@x.org {$marker}@x.org\r\n\r\nBody\r\n");
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        imap_errors();
+
+        imap_search($connection, "SUBJECT {$marker}");
+        imap_search($connection, 'TO a@x.org');
+        imap_fetch_overview($connection, (string) $count);
+
+        $complaint = "Must use comma to separate addresses: {$marker}@x.org";
+        $this->assertCount(1, array_keys(imap_errors() ?: [], $complaint, true));
+
+        imap_close($connection);
+    }
+
+    public function test_a_search_folds_case_beyond_ascii(): void
+    {
+        $marker = 'Pop3Fold'.uniqid();
+        $count = $this->seedPop3(
+            "Subject: =?UTF-8?B?".base64_encode("CITT\u{c0}{$marker}")."?=\r\n"
+            ."Content-Type: text/plain; charset=UTF-8\r\n"
+            ."Content-Transfer-Encoding: base64\r\n"
+            ."\r\n"
+            .base64_encode("PERCH\u{c9}{$marker} \u{39f}\u{394}\u{39f}\u{3a3}{$marker}")."\r\n"
+        );
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $this->assertSame([$count], imap_search($connection, "BODY \"perch\u{e9}{$marker}\"", SE_FREE, 'UTF-8'));
+        $this->assertSame([$count], imap_search($connection, "BODY \"perch\u{e9}{$marker}\""));
+        $this->assertSame([$count], imap_search($connection, "BODY \"\u{3bf}\u{3b4}\u{3bf}\u{3c2}{$marker}\""));
+        $this->assertSame([$count], imap_search($connection, "SUBJECT \"citt\u{e0}{$marker}\""));
+
+        imap_close($connection);
+    }
+
     /**
      * The charsets c-client's utf8_csvalid table knows, as its refusal lists
      * them. POP3 has no SEARCH, so the charset is c-client's to check rather
@@ -377,6 +443,55 @@ final class Pop3MailboxTest extends GreenmailTestCase
         $this->assertTrue(imap_delete($connection, (string) $count));
         $this->assertTrue(imap_expunge($connection));
         $this->assertSame($count - 1, imap_num_msg($connection));
+
+        imap_close($connection);
+    }
+
+    public function test_a_system_flag_is_named_in_any_case(): void
+    {
+        $count = $this->seedPop3("Subject: Pop3 Flag Case\r\n\r\nBody");
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        imap_setflag_full($connection, (string) $count, '\\seen \\FLAGGED \\deleted');
+
+        $overview = imap_fetch_overview($connection, (string) $count)[0];
+        $this->assertSame([1, 1, 1], [$overview->seen, $overview->flagged, $overview->deleted]);
+
+        imap_clearflag_full($connection, (string) $count, '\\SEEN');
+        $this->assertSame(0, imap_fetch_overview($connection, (string) $count)[0]->seen);
+
+        imap_expunge($connection);
+        $this->assertSame($count - 1, imap_num_msg($connection));
+
+        imap_close($connection);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function flagsPop3DoesNotTake(): array
+    {
+        return [
+            'a keyword' => ['Foo', 'Unknown flag: Foo'],
+            'an unknown system flag' => ['\\Bar', 'Unsupported system flag: \\Bar'],
+            'a flag only a server sets' => ['\\Recent', 'Unsupported system flag: \\Recent'],
+            'nothing between two spaces' => ['\\Seen  \\Seen', 'Empty flag invalid'],
+        ];
+    }
+
+    #[DataProvider('flagsPop3DoesNotTake')]
+    public function test_a_flag_pop3_does_not_take_is_logged_and_left_out(string $flag, string $logged): void
+    {
+        $count = $this->seedPop3("Subject: Pop3 Flag Name\r\n\r\nBody");
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+        imap_errors();
+
+        $this->assertTrue(imap_setflag_full($connection, (string) $count, "{$flag} \\Flagged"));
+
+        $this->assertSame([$logged], imap_errors());
+        $this->assertSame(1, imap_fetch_overview($connection, (string) $count)[0]->flagged);
+        $this->assertFalse(imap_search($connection, 'KEYWORD Foo'));
+        $this->assertContains($count, (array) imap_search($connection, 'UNKEYWORD Foo'));
 
         imap_close($connection);
     }

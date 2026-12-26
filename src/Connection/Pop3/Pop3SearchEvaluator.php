@@ -2,6 +2,7 @@
 
 namespace ImapPolyfill\Connection\Pop3;
 
+use ImapPolyfill\Address\AddressList;
 use ImapPolyfill\Message\MailDate;
 use ImapPolyfill\Message\SearchCriterion;
 use ImapPolyfill\Message\SearchKey;
@@ -32,11 +33,12 @@ final class Pop3SearchEvaluator
      *                                               for those
      * @param SearchCharset|null $charset what the terms are written in; none
      *                                    named leaves them as they are
+     * @param string $defaultHost the host of an address written without one
      */
-    public static function matches(SearchProgram $program, \Closure $header, \Closure $bodyTexts, array $flags, ?SearchCharset $charset = null): bool
+    public static function matches(SearchProgram $program, \Closure $header, \Closure $bodyTexts, array $flags, ?SearchCharset $charset, string $defaultHost): bool
     {
         foreach ($program->criteria as $criterion) {
-            if (!self::matchesCriterion($criterion, $header, $bodyTexts, $flags, $charset)) {
+            if (!self::matchesCriterion($criterion, $header, $bodyTexts, $flags, $charset, $defaultHost)) {
                 return false;
             }
         }
@@ -65,7 +67,7 @@ final class Pop3SearchEvaluator
                 return $part;
             }
 
-            if (!self::matchesCriterion($criterion, $unread, $unread, $flags, null)) {
+            if (!self::matchesCriterion($criterion, $unread, $unread, $flags, null, '')) {
                 return MessagePart::None;
             }
         }
@@ -96,7 +98,7 @@ final class Pop3SearchEvaluator
      * @param \Closure(bool): list<string> $bodyTexts
      * @param string[] $flags
      */
-    private static function matchesCriterion(SearchCriterion $criterion, \Closure $header, \Closure $bodyTexts, array $flags, ?SearchCharset $charset): bool
+    private static function matchesCriterion(SearchCriterion $criterion, \Closure $header, \Closure $bodyTexts, array $flags, ?SearchCharset $charset, string $defaultHost): bool
     {
         $argument = $criterion->argument ?? '';
         // utf8_searchpgm() converts the address, subject, body and text
@@ -107,31 +109,35 @@ final class Pop3SearchEvaluator
         return match ($criterion->key) {
             SearchKey::All => true,
 
-            SearchKey::Answered => self::hasFlag($flags, '\\Answered'),
-            SearchKey::Unanswered => !self::hasFlag($flags, '\\Answered'),
-            SearchKey::Deleted => self::hasFlag($flags, '\\Deleted'),
-            SearchKey::Undeleted => !self::hasFlag($flags, '\\Deleted'),
-            SearchKey::Flagged => self::hasFlag($flags, '\\Flagged'),
-            SearchKey::Unflagged => !self::hasFlag($flags, '\\Flagged'),
-            SearchKey::Seen => self::hasFlag($flags, '\\Seen'),
-            SearchKey::Unseen => !self::hasFlag($flags, '\\Seen'),
+            SearchKey::Answered => in_array('\\Answered', $flags, true),
+            SearchKey::Unanswered => !in_array('\\Answered', $flags, true),
+            SearchKey::Deleted => in_array('\\Deleted', $flags, true),
+            SearchKey::Undeleted => !in_array('\\Deleted', $flags, true),
+            SearchKey::Flagged => in_array('\\Flagged', $flags, true),
+            SearchKey::Unflagged => !in_array('\\Flagged', $flags, true),
+            SearchKey::Seen => in_array('\\Seen', $flags, true),
+            SearchKey::Unseen => !in_array('\\Seen', $flags, true),
 
-            SearchKey::Keyword => self::hasFlag($flags, $argument),
-            SearchKey::Unkeyword => !self::hasFlag($flags, $argument),
+            // No message has a keyword: Pop3Backend::store() takes none.
+            SearchKey::Keyword => false,
+            SearchKey::Unkeyword => true,
 
             // Every message a POP3 session finds is recent to it: the
             // protocol keeps no record of a previous one having seen it.
             // NEW is recent *and* unseen, which leaves the second half.
             SearchKey::Recent => true,
-            SearchKey::New => !self::hasFlag($flags, '\\Seen'),
+            SearchKey::New => !in_array('\\Seen', $flags, true),
             SearchKey::Old => false,
 
-            SearchKey::Bcc, SearchKey::Cc, SearchKey::From,
-            SearchKey::Subject, SearchKey::To => self::substringMatch($header()->getHeaders(), strtolower($criterion->key->value), $term),
+            SearchKey::Bcc => self::addressMatch($header()->getEnvelope($defaultHost)->bcc(), $term),
+            SearchKey::Cc => self::addressMatch($header()->getEnvelope($defaultHost)->cc(), $term),
+            SearchKey::From => self::addressMatch($header()->getEnvelope($defaultHost)->from(), $term),
+            SearchKey::To => self::addressMatch($header()->getEnvelope($defaultHost)->to(), $term),
+            SearchKey::Subject => self::headerMatch($header()->getEnvelope($defaultHost)->subject, $term),
             SearchKey::Body => self::containedInAny($bodyTexts(false), $term),
             // mail_search_text() reads the header through utf8_mime2text()
             // before it goes on to the body.
-            SearchKey::Text => self::contains(MimeText::decode($header()->getRawHeader()), $term)
+            SearchKey::Text => self::contains(MimeText::decode($header()->getHeaderBlock()), $term)
                 || self::containedInAny($bodyTexts(true), $term),
 
             SearchKey::Before, SearchKey::On,
@@ -140,33 +146,25 @@ final class Pop3SearchEvaluator
     }
 
     /**
-     * @param string[] $flags
+     * mail_search_addr(): the parsed list written back, not the header it
+     * was read from, with a bare comma between the entries. As encoded words
+     * are decoded only after whitespace, a name written as one is found in
+     * the first entry and not in those behind a comma.
      */
-    private static function hasFlag(array $flags, string $flag): bool
+    private static function addressMatch(?AddressList $addresses, string $needle): bool
     {
-        if ($flag === '') {
-            return false;
-        }
-
-        foreach ($flags as $set) {
-            if (strcasecmp($set, $flag) === 0) {
-                return true;
-            }
-        }
-
-        return false;
+        return $addresses !== null && self::headerMatch(implode(',', $addresses->writeEach()), $needle);
     }
 
     /**
-     * @param array<string, string> $fields
+     * mail_search_addr() and mail_search_header_text() answer NIL for a
+     * header the message does not have, whatever the needle, and both end in
+     * mail_search_header(), which compares against the header as
+     * utf8_mime2text() decodes it.
      */
-    private static function substringMatch(array $fields, string $field, string $needle): bool
+    private static function headerMatch(?string $header, string $needle): bool
     {
-        // mail_search_addr() and mail_search_header_text() answer NIL for a
-        // header the message does not have, whatever the needle, and both
-        // end in mail_search_header(), which compares against the header
-        // as utf8_mime2text() decodes it.
-        return isset($fields[$field]) && self::contains(MimeText::decode($fields[$field]), $needle);
+        return $header !== null && self::contains(MimeText::decode($header), $needle);
     }
 
     /**
@@ -183,9 +181,17 @@ final class Pop3SearchEvaluator
         return false;
     }
 
+    /**
+     * Uppercase, as c-client folds both sides to title case: lowercase has
+     * two forms of the Greek sigma. Bytes that are not UTF-8 are compared as
+     * they are, but for the ASCII letters: mb_strtoupper() would turn each
+     * of them into the same "?".
+     */
     private static function contains(string $haystack, string $needle): bool
     {
-        return str_contains(strtolower($haystack), strtolower($needle));
+        return mb_check_encoding($haystack, 'UTF-8') && mb_check_encoding($needle, 'UTF-8')
+            ? str_contains(mb_strtoupper($haystack, 'UTF-8'), mb_strtoupper($needle, 'UTF-8'))
+            : str_contains(strtoupper($haystack), strtoupper($needle));
     }
 
     /**
