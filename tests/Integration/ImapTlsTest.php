@@ -23,7 +23,7 @@ final class ImapTlsTest extends GreenmailTestCase
     #[Group('greenmail-only')]
     public function test_ssl_opens_a_usable_imap_connection(): void
     {
-        $folderName = 'TlsBox'.random_int(10000, 99999);
+        $folderName = 'TlsBox'.uniqid();
         $this->makeFolder($folderName)->getFolder($folderName)->appendMessage("Subject: Over TLS\r\n\r\nBody");
 
         $connection = imap_open(

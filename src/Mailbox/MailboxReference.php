@@ -45,4 +45,27 @@ final class MailboxReference
 
         return new self(substr($reference, 0, $prefixLength), substr($reference, $prefixLength));
     }
+
+    /**
+     * The name of one folder to act on, where parse() also reads the
+     * reference and pattern of a listing. mail_valid() asks every driver
+     * for it, and a name with no "{" is one for the local drivers: they
+     * look for a file, find none, and the operation fails with "no such
+     * mailbox" before anything is sent.
+     *
+     * INBOX is the one bare name mail_valid() lets through, back to the
+     * stream's own driver. What that driver then makes of it is not ported:
+     * imap_manage() refuses it for want of a host, each operation in its
+     * own words, and here it reaches the server as the INBOX it names.
+     *
+     * @throws MalformedSpec
+     */
+    public static function ofFolder(string $name, Service $service): self
+    {
+        if (!str_starts_with($name, '{') && strcasecmp($name, 'INBOX') !== 0) {
+            throw MalformedSpec::of($name);
+        }
+
+        return self::parse($name, $service);
+    }
 }

@@ -23,6 +23,8 @@ final class ImapConnection
 
     private int $sequence = 0;
 
+    private bool $saidGoodbye = false;
+
     /**
      * Reads the server greeting, which comes before any command.
      */
@@ -191,6 +193,10 @@ final class ImapConnection
         if ($response->isUntagged()) {
             $this->absorbCounts($response);
 
+            if ($response->keyword === 'BYE') {
+                $this->saidGoodbye = true;
+            }
+
             // mm_notify() takes the text only when it literally starts with
             // "[ALERT] ". Tagged replies never get this far in c-client:
             // they reach imap_parse_response() with ntfy off (imap4r1.c).
@@ -288,6 +294,12 @@ final class ImapConnection
     public function forgetCapabilities(): void
     {
         $this->capabilities = null;
+    }
+
+    /** c-client's LOCAL->byeseen: the server has announced it is closing the connection. */
+    public function hasSaidGoodbye(): bool
+    {
+        return $this->saidGoodbye;
     }
 
     public function login(string $user, #[\SensitiveParameter] string $password): void

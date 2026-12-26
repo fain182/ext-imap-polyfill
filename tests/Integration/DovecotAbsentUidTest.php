@@ -21,7 +21,7 @@ final class DovecotAbsentUidTest extends DovecotTestCase
 
     public function test_an_absent_uid_is_reported_before_the_section_is(): void
     {
-        $folderName = 'DcAbsentUid'.random_int(10000, 99999);
+        $folderName = 'DcAbsentUid'.uniqid();
         $this->makeFolder($folderName)->getFolder($folderName)->appendMessage("Subject: Present\r\n\r\nBody");
 
         $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());

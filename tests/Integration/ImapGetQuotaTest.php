@@ -42,7 +42,7 @@ class ImapGetQuotaTest extends GreenmailTestCase
 
         $this->assertSame(
             [false, ['imap_get_quota(): C-client imap_getquota failed']],
-            $this->capturingWarnings(static fn () => imap_get_quota($connection, 'NoSuchRoot'.random_int(10000, 99999))),
+            $this->capturingWarnings(static fn () => imap_get_quota($connection, 'NoSuchRoot'.uniqid())),
         );
     }
 }

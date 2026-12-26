@@ -12,7 +12,7 @@ final class ImapReadOnlyEnforcementTest extends GreenmailTestCase
 {
     public function test_setting_a_flag_read_only_leaves_the_message_untouched(): void
     {
-        $folderName = 'ReadOnlyFlag'.random_int(10000, 99999);
+        $folderName = 'ReadOnlyFlag'.uniqid();
         $client = $this->makeFolder($folderName);
         $client->getFolder($folderName)->appendMessage("Subject: Untouched\r\n\r\nBody");
 
@@ -33,7 +33,7 @@ final class ImapReadOnlyEnforcementTest extends GreenmailTestCase
      */
     public function test_reading_a_body_read_only_does_not_mark_it_seen(): void
     {
-        $folderName = 'ReadOnlySeen'.random_int(10000, 99999);
+        $folderName = 'ReadOnlySeen'.uniqid();
         $client = $this->makeFolder($folderName);
         $client->getFolder($folderName)->appendMessage("Subject: Unseen\r\n\r\nBody text");
 

@@ -15,7 +15,7 @@ final class ImapCountFreshnessTest extends GreenmailTestCase
 {
     public function test_counts_follow_this_connections_own_writes(): void
     {
-        $folderName = 'FreshOwn'.random_int(10000, 99999);
+        $folderName = 'FreshOwn'.uniqid();
         $this->makeFolder($folderName);
         $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
 
@@ -35,7 +35,7 @@ final class ImapCountFreshnessTest extends GreenmailTestCase
      */
     public function test_another_sessions_append_needs_a_check_to_show_up(): void
     {
-        $folderName = 'FreshOther'.random_int(10000, 99999);
+        $folderName = 'FreshOther'.uniqid();
         $seedClient = $this->makeFolder($folderName);
         $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
         imap_append($connection, self::mailboxSpec($folderName), "Subject: Ours\r\n\r\nBody");
@@ -55,7 +55,7 @@ final class ImapCountFreshnessTest extends GreenmailTestCase
      */
     public function test_expunging_lowers_the_count(): void
     {
-        $folderName = 'FreshExpunge'.random_int(10000, 99999);
+        $folderName = 'FreshExpunge'.uniqid();
         $folder = $this->makeFolder($folderName)->getFolder($folderName);
         $folder->appendMessage("Subject: One\r\n\r\nBody");
         $folder->appendMessage("Subject: Two\r\n\r\nBody");

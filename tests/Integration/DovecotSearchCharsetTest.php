@@ -19,7 +19,7 @@ final class DovecotSearchCharsetTest extends DovecotTestCase
 
     private function seedRussianBody(): string
     {
-        $folderName = 'DcSearchCharset'.random_int(10000, 99999);
+        $folderName = 'DcSearchCharset'.uniqid();
         $this->makeFolder($folderName)->getFolder($folderName)->appendMessage(
             "Subject: Russian\r\n"
             ."From: joe@example.com\r\n"

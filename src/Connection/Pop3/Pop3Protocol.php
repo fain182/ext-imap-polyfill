@@ -230,8 +230,7 @@ final class Pop3Protocol
      *
      * @param list<int> $msgnos
      *
-     * @return array<int, string> msgno => answer; one the server refused is
-     *                            left out, for the caller to ask again on its own
+     * @return array<int, string> msgno => answer; one the server refused is left out
      */
     public function topEach(array $msgnos, int $numLines): array
     {

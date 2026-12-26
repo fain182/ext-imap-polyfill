@@ -46,7 +46,7 @@ final class DovecotStartTlsTest extends DovecotTestCase
      */
     public function test_the_upgraded_connection_still_serves_commands(): void
     {
-        $folder = 'StartTls'.random_int(10000, 99999);
+        $folder = 'StartTls'.uniqid();
         $this->makeFolder($folder)->getFolder($folder)->appendMessage("Subject: Upgraded\r\n\r\nBody");
 
         $connection = imap_open(self::mailboxSpec($folder), self::user(), self::password());

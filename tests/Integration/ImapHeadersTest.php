@@ -146,6 +146,6 @@ final class ImapHeadersTest extends GreenmailTestCase
 
     private static function randomFolderName(string $name): string
     {
-        return $name.random_int(10000, 99999);
+        return $name.uniqid();
     }
 }
