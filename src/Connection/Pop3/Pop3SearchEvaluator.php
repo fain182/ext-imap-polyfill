@@ -182,15 +182,13 @@ final class Pop3SearchEvaluator
     }
 
     /**
-     * Uppercase, as c-client folds both sides to title case: lowercase has
-     * two forms of the Greek sigma. Bytes that are not UTF-8 are compared as
-     * they are, but for the ASCII letters: mb_strtoupper() would turn each
-     * of them into the same "?".
+     * Both sides in c-client's canonical form. Bytes that are not UTF-8 are
+     * compared as they are, but for the ASCII letters.
      */
     private static function contains(string $haystack, string $needle): bool
     {
         return mb_check_encoding($haystack, 'UTF-8') && mb_check_encoding($needle, 'UTF-8')
-            ? str_contains(mb_strtoupper($haystack, 'UTF-8'), mb_strtoupper($needle, 'UTF-8'))
+            ? str_contains(MimeText::canonicalize($haystack), MimeText::canonicalize($needle))
             : str_contains(strtoupper($haystack), strtoupper($needle));
     }
 

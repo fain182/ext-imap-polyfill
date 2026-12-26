@@ -297,6 +297,61 @@ final class Pop3MailboxTest extends GreenmailTestCase
         imap_close($connection);
     }
 
+    public function test_a_search_reads_compatibility_characters_as_the_plain_ones(): void
+    {
+        $marker = 'pop3compat'.uniqid();
+        $word = static fn (string $text): string => '=?UTF-8?B?'.base64_encode($text).'?=';
+        $count = $this->seedPop3(
+            'Subject: '.$word("Ｈｅｌｌｏ{$marker}")."\r\n"
+            .'From: '.$word("Foo™{$marker}")." <a@example.com>\r\n"
+            ."Content-Type: text/plain; charset=UTF-8\r\n"
+            ."Content-Transfer-Encoding: base64\r\n"
+            ."\r\n"
+            .chunk_split(base64_encode(
+                "𝐇𝐄𝐋𝐋𝐎{$marker} wait…{$marker} 10\u{A0}euro{$marker} 20\u{202F}euro{$marker} "
+                ."cafe\u{301}{$marker} 𝐛𝐨𝐥𝐝{$marker} oﬃce{$marker} straße{$marker} 한국{$marker}"
+            ))
+        );
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        foreach ([
+            "SUBJECT \"hello{$marker}\"",
+            "FROM \"footm{$marker}\"",
+            "TEXT \"hello{$marker}\"",
+            "BODY \"hello{$marker}\"",
+            "BODY \"wait...{$marker}\"",
+            "BODY \"10 euro{$marker}\"",
+            "BODY \"20 euro{$marker}\"",
+            "BODY \"caf\u{e9}{$marker}\"",
+            "BODY \"oﬃce{$marker}\"",
+            "BODY \"straße{$marker}\"",
+            "BODY \"한국{$marker}\"",
+        ] as $criteria) {
+            $this->assertSame([$count], imap_search($connection, $criteria, SE_FREE, 'UTF-8'), $criteria);
+        }
+
+        // The case is folded before the character is decomposed, one
+        // character to one, so these are not the plain letters.
+        foreach (["bold{$marker}", "office{$marker}", "strasse{$marker}"] as $term) {
+            $this->assertFalse(imap_search($connection, "BODY \"{$term}\"", SE_FREE, 'UTF-8'), $term);
+        }
+
+        imap_close($connection);
+    }
+
+    public function test_a_search_without_the_accent_finds_the_accented_letter(): void
+    {
+        $marker = 'Pop3Accent'.uniqid();
+        $count = $this->seedPop3(
+            "Subject: =?UTF-8?B?".base64_encode("{$marker} caf\u{e9}")."?=\r\n\r\nBody"
+        );
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $this->assertSame([$count], imap_search($connection, "SUBJECT \"{$marker} cafe\""));
+
+        imap_close($connection);
+    }
+
     /**
      * The charsets c-client's utf8_csvalid table knows, as its refusal lists
      * them. POP3 has no SEARCH, so the charset is c-client's to check rather

@@ -203,6 +203,41 @@ final class ImapThreadTest extends GreenmailTestCase
     }
 
     /**
+     * @return array<string, array{string, string, bool}>
+     */
+    public static function subjectsWithCompatibilityCharacters(): array
+    {
+        return [
+            'bold capitals' => ['Hello', '𝐇𝐄𝐋𝐋𝐎', true],
+            'bold small letters' => ['Hello', '𝐇𝐞𝐥𝐥𝐨', false],
+            'full width' => ['Hello friend', 'Ｈｅｌｌｏ friend', true],
+            'composed and decomposed' => ["caf\u{E9} news", "cafe\u{301} news", true],
+            'ellipsis' => ['wait... news', 'wait… news', true],
+            'narrow no-break space' => ['10 euro', "10\u{202F}euro", true],
+            'trade mark' => ['FooTM news', 'Foo™ news', true],
+            'ligature' => ['office news', 'oﬃce news', false],
+            'sharp s' => ['strasse news', 'straße news', false],
+        ];
+    }
+
+    /**
+     * @dataProvider subjectsWithCompatibilityCharacters
+     */
+    public function test_compatibility_characters_in_encoded_subjects(string $plain, string $other, bool $together): void
+    {
+        $folderName = 'ImapThread'.uniqid();
+        $folder = $this->makeFolder($folderName)->getFolder($folderName);
+        $folder->appendMessage("Message-ID: <a@example.com>\r\nSubject: =?UTF-8?B?".base64_encode($plain)."?=\r\nDate: Tue, 07 Jul 2026 09:00:00 +0000\r\n\r\nA");
+        $folder->appendMessage("Message-ID: <b@example.com>\r\nSubject: =?UTF-8?B?".base64_encode('Re: '.$other)."?=\r\nDate: Tue, 07 Jul 2026 10:00:00 +0000\r\n\r\nB");
+
+        $connection = imap_open(self::mailboxSpec($folderName), self::user(), self::password());
+
+        $this->assertSame(['a' => null, 'b' => $together ? 'a' : null], self::parents(imap_thread($connection), ['a', 'b']));
+
+        imap_close($connection);
+    }
+
+    /**
      * The base subject is taken from the decoded subject, so an encoded
      * "Re:" files the message under the one it answers.
      */
