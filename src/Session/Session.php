@@ -4,6 +4,7 @@ namespace ImapPolyfill\Session;
 
 use ImapPolyfill\Connection\Backends;
 use ImapPolyfill\Connection\ConnectionBackend;
+use ImapPolyfill\Connection\CommandFailedException;
 use ImapPolyfill\Connection\ConnectionClosedException;
 use ImapPolyfill\Connection\Credentials;
 use ImapPolyfill\Connection\FolderState;
@@ -439,7 +440,14 @@ final class Session
         } catch (\ValueError $e) {
             ErrorStack::push($e->getMessage());
 
-            return false;
+            // A name no driver takes is mail_open() handing back the stream
+            // it was given, untouched, and imap_reopen() tells that from
+            // nothing: the flags are recorded and the answer is true.
+            if ($flags !== 0) {
+                $this->connection->setExpungeOnClose((bool) ($flags & CL_EXPUNGE));
+            }
+
+            return true;
         }
 
         // Like imap_open(): a /readonly flag in the spec counts as OP_READONLY.
@@ -511,6 +519,13 @@ final class Session
             if ($status === false) {
                 return false;
             }
+        } catch (CommandFailedException $e) {
+            // A folder the server will not select costs the selection, not
+            // the stream: imap_open() in imap4r1.c logs the refusal and
+            // leaves the stream half-open, as it does for imap_open(), and
+            // the server has let go of the folder from before by then.
+            ErrorStack::push($e->getMessage());
+            $halfOpen = true;
         } catch (\Throwable $e) {
             ErrorStack::push($e->getMessage());
 
