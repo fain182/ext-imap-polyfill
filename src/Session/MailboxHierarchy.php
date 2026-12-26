@@ -167,9 +167,11 @@ final class MailboxHierarchy
 
     /**
      * The folder name to send for $mailbox, or null where it is a name
-     * c-client refuses: a "{host}" prefix no driver takes, or none at all. mail_valid() logs that refusal only
-     * when its caller names a purpose; mail_create() and the new name of
-     * mail_rename() give none, and fail silently.
+     * c-client refuses: a "{host}" prefix no driver takes, or none at all.
+     * The refusal is logged by mail_valid(), under the purpose its caller
+     * names. mail_create() and the new name of mail_rename() never get
+     * there: they go to the stream's driver, where imap_manage() fails on
+     * such a name without a word.
      */
     private function folderName(string $mailbox, ?string $purpose): ?string
     {

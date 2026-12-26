@@ -119,12 +119,15 @@ class ImapMailboxManagementTest extends GreenmailTestCase
         $this->assertFalse(imap_subscribe($connection, $folderName));
         $this->assertFalse(imap_status($connection, $folderName, SA_MESSAGES));
         $this->assertFalse(imap_append($connection, $folderName, "Subject: x\r\n\r\nBody\r\n"));
+        $this->assertFalse(imap_createmailbox($connection, $folderName.'New'));
+        $this->assertFalse(imap_unsubscribe($connection, $folderName));
         $this->assertSame([
             "Can't delete mailbox {$folderName}: no such mailbox",
             "Can't rename mailbox {$folderName}: no such mailbox",
             "Can't subscribe to mailbox {$folderName}: no such mailbox",
             "Can't get status of mailbox {$folderName}: no such mailbox",
             "Can't append to mailbox {$folderName}: no such mailbox",
+            'No subscriptions',
         ], imap_errors());
         $this->assertSame([self::mailboxSpec($folderName)], imap_list($connection, self::mailboxSpec(''), $folderName.'*'));
         $this->assertSame(0, imap_status($connection, self::mailboxSpec($folderName), SA_MESSAGES)->messages);
