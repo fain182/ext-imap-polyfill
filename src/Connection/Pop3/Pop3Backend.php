@@ -369,7 +369,7 @@ final class Pop3Backend implements ConnectionBackend
             $item === 'FLAGS' => ['\\Recent', ...($this->flags[$uid] ?? [])],
             $item === 'INTERNALDATE' => self::FAKE_INTERNAL_DATE,
             $item === 'RFC822.SIZE' => (string) $this->size($uid),
-            $item === 'RFC822.HEADER' => $this->header($uid)->getRawHeader()."\r\n",
+            $item === 'RFC822.HEADER' => $this->header($uid)->getHeaderBlock(),
             $item === 'UID' => (string) $uid,
             str_starts_with($item, 'BODY.PEEK[') || str_starts_with($item, 'BODY[') => $this->fetchSection($item, $uid),
             // Not a condition a caller can be in: every item the polyfill
@@ -402,7 +402,7 @@ final class Pop3Backend implements ConnectionBackend
         }
 
         if ($section === 'HEADER') {
-            return $this->header($uid)->getRawHeader()."\r\n";
+            return $this->header($uid)->getHeaderBlock();
         }
 
         if (str_ends_with($section, '.MIME')) {
@@ -606,7 +606,7 @@ final class Pop3Backend implements ConnectionBackend
         if ($this->lastRetr === null || $this->lastRetrUid !== $uid) {
             $this->lastRetr = new RawMessage($this->protocol->retr($uid));
             $this->lastRetrUid = $uid;
-            $this->headerCache[$uid] ??= new RawMessage($this->lastRetr->getRawHeader());
+            $this->headerCache[$uid] ??= new RawMessage($this->lastRetr->getHeaderBlock());
             $this->retrSizes[$uid] = strlen($this->lastRetr->getRaw());
         }
 

@@ -997,6 +997,24 @@ final class Pop3MailboxTest extends GreenmailTestCase
         imap_close($connection);
     }
 
+    /**
+     * The usual way to save a message: the header ends with its empty line,
+     * so the two calls put end to end are the message again.
+     */
+    public function test_header_and_body_together_are_the_message(): void
+    {
+        $count = $this->seedPop3("Subject: Whole Message\r\nFrom: a@example.com\r\n\r\nFirst line\r\nSecond line\r\n");
+        $connection = imap_open(self::pop3MailboxSpec(), self::user(), self::password());
+
+        $header = (string) imap_fetchheader($connection, $count);
+
+        $this->assertStringEndsWith("\r\n\r\n", $header);
+        $this->assertStringEndsNotWith("\r\n\r\n\r\n", $header);
+        $this->assertSame(imap_fetchbody($connection, $count, ''), $header.imap_body($connection, $count));
+
+        imap_close($connection);
+    }
+
     private function seedPop3(string $message): int
     {
         self::seedClient()->getFolder('INBOX')->appendMessage($message);

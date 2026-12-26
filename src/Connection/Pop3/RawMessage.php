@@ -15,6 +15,8 @@ final class RawMessage
 {
     private readonly string $header;
 
+    private readonly string $headerBlock;
+
     private readonly string $body;
 
     /** @var array<string, string>|null lazily parsed, memoized on first access */
@@ -26,9 +28,11 @@ final class RawMessage
 
         if ($pos === null) {
             $this->header = $raw;
+            $this->headerBlock = $raw;
             $this->body = '';
         } else {
             $this->header = substr($raw, 0, $pos);
+            $this->headerBlock = substr($raw, 0, $pos + strlen($m[0][0]));
             $this->body = substr($raw, $pos + strlen($m[0][0]));
         }
     }
@@ -41,6 +45,17 @@ final class RawMessage
     public function getRawHeader(): string
     {
         return $this->header;
+    }
+
+    /**
+     * The header as c-client hands it out: through the empty line that ends
+     * it, which netmsg_slurp() counts into the header's size, so that header
+     * and body put end to end are the message again. A message with no
+     * empty line is all header.
+     */
+    public function getHeaderBlock(): string
+    {
+        return $this->headerBlock;
     }
 
     public function getBody(): string
