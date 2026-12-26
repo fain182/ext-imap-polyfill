@@ -103,6 +103,61 @@ final class ImapRfc822ParseAdrlistTest extends TestCase
     }
 
     /**
+     * 山田太郎 is ";3EDB@O:" between the shifts: every character that ends a
+     * word there is half of a kanji.
+     *
+     * @return array<string, array{string, array<int, array<string, string>>}>
+     */
+    public static function rawIso2022JpNames(): array
+    {
+        $yamada = "\x1b\$B;3EDB@O:\x1b(B";
+
+        return [
+            'name before the address' => [
+                "{$yamada} <yamada@example.jp>",
+                [['mailbox' => 'yamada', 'host' => 'example.jp', 'personal' => $yamada]],
+            ],
+            'ASCII around the name, and another address' => [
+                "Dr {$yamada} Jr <yamada@example.jp>, b@c.com",
+                [
+                    ['mailbox' => 'yamada', 'host' => 'example.jp', 'personal' => "Dr {$yamada} Jr"],
+                    ['mailbox' => 'b', 'host' => 'c.com'],
+                ],
+            ],
+            'older shifts, to JIS C 6226-1978 and back to JIS-Roman' => [
+                "\x1b\$@;3EDB@O:\x1b(J <yamada@example.jp>",
+                [['mailbox' => 'yamada', 'host' => 'example.jp', 'personal' => "\x1b\$@;3EDB@O:\x1b(J"]],
+            ],
+            'shift to ASCII with nothing to shift back from' => [
+                "\x1b(BYamada <yamada@example.jp>",
+                [['mailbox' => 'yamada', 'host' => 'example.jp', 'personal' => "\x1b(BYamada"]],
+            ],
+            'name of a group' => [
+                "{$yamada}: a@b.com;",
+                [['mailbox' => $yamada], ['mailbox' => 'a', 'host' => 'b.com'], []],
+            ],
+            'name that never shifts back' => [
+                "\x1b\$B;3EDB@O: <yamada@example.jp>",
+                [['mailbox' => 'INVALID_ADDRESS', 'host' => '.SYNTAX-ERROR.']],
+            ],
+            // Only a phrase is read this way, and a mailbox is not one.
+            'mailbox without a name' => [
+                "{$yamada}@example.jp",
+                [['mailbox' => 'INVALID_ADDRESS', 'host' => '.SYNTAX-ERROR.']],
+            ],
+        ];
+    }
+
+    /**
+     * @param array<int, array<string, string>> $expected
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('rawIso2022JpNames')]
+    public function test_a_raw_iso_2022_jp_name_is_read_whole(string $list, array $expected): void
+    {
+        $this->assertSame($expected, array_map(get_object_vars(...), imap_rfc822_parse_adrlist($list, 'default.host')));
+    }
+
+    /**
      * @return array<string, array{string, array<int, array<string, string>>}>
      */
     public static function phrasesWithoutAnAddress(): array

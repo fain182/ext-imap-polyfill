@@ -251,8 +251,11 @@ final class Rfc822Cursor
      * The cursor moves to the end of the word, and stays where it was when
      * there is no word — the leading whitespace this skipped is skipped
      * again by whoever asks next.
+     *
+     * Null delimiters read a word of a phrase, as c-client's NIL does: up to
+     * the same specials, but with ISO-2022-JP text read past whole.
      */
-    public function readWord(string $delimiters = self::WORD_SPECIALS): ?int
+    public function readWord(?string $delimiters = self::WORD_SPECIALS): ?int
     {
         return $this->tentatively(function () use ($delimiters): ?int {
             $this->skipWhitespaceAndComments();
@@ -266,13 +269,19 @@ final class Rfc822Cursor
             $scan = $start;
 
             while (true) {
-                $stop = $scan + strcspn($this->source, $delimiters, $scan);
+                $stop = $scan + strcspn($this->source, $delimiters ?? self::WORD_SPECIALS, $scan);
 
                 if ($stop >= $length) {
                     return $this->position = $length;
                 }
 
                 $char = $this->source[$stop];
+
+                if ($delimiters === null && $char === "\x1b") {
+                    $scan = $this->endOfEscape($stop);
+
+                    continue;
+                }
 
                 if ($char === '"') {
                     $index = $stop;
@@ -318,6 +327,24 @@ final class Rfc822Cursor
     }
 
     /**
+     * Where a phrase is read on from after the ESC at $escape. The kanji of
+     * ISO-2022-JP (RFC 1468) are pairs of printable ASCII, delimiters
+     * included, so from a shift to them nothing is one until the shift back;
+     * without a shift back they take the rest of the text. A shift back on
+     * its own is read past, and any other ESC is an ordinary character.
+     */
+    private function endOfEscape(int $escape): int
+    {
+        if (preg_match('/\G\x1b\$[@B]/', $this->source, $shift, 0, $escape) === 1) {
+            return preg_match('/\x1b\([BJH]/', $this->source, $back, PREG_OFFSET_CAPTURE, $escape) === 1
+                ? $back[0][1] + 3
+                : strlen($this->source);
+        }
+
+        return $escape + (preg_match('/\G\x1b\([BJH]/', $this->source, $shift, 0, $escape) === 1 ? 3 : 1);
+    }
+
+    /**
      * rfc822_parse_phrase(): words, and the whitespace and comments between
      * them, up to whatever ends the phrase. Answers where the last word
      * ended — which is where the phrase ends, never at the trailing
@@ -325,7 +352,7 @@ final class Rfc822Cursor
      */
     public function readPhrase(): ?int
     {
-        $end = $this->readWord();
+        $end = $this->readWord(null);
 
         if ($end === null) {
             return null;
@@ -333,7 +360,7 @@ final class Rfc822Cursor
 
         while (!$this->atEnd()) {
             $this->skipWhitespaceAndComments();
-            $next = $this->readWord();
+            $next = $this->readWord(null);
 
             if ($next === null) {
                 break;
