@@ -22,8 +22,16 @@ updates:
       minor-and-patch:
         update-types: ["minor", "patch"]
 
-  # Docker images in docker-compose.yml (the Greenmail and Dovecot test
-  # fixtures) and in Dockerfile.parity.
+  # The Greenmail and Dovecot test fixtures, in docker-compose.yml.
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  # Docker images in Dockerfile.parity.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:

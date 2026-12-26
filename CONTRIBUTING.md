@@ -14,7 +14,7 @@ make fixtures-down     # stops both fixtures
 make install-lowest    # re-resolve to the oldest versions composer.json allows
 ```
 
-Docker or Podman is required from `test-integration` onwards; `docker-compose.yml` describes the same setup for compose tooling.
+Docker or Podman is required from `test-integration` onwards; `docker-compose.yml` describes the same setup for compose tooling, and is where the versions of the two server images are set.
 
 The fixtures stay up after a run, so the next one skips starting them; one is replaced only when its image, its options, its ports, `tests/fixtures/dovecot.conf` or the certificate changed, and `make fixtures-down` stops them. `FILTER` narrows any phpunit target, parity included: `make test-integration FILTER=ImapSavebodyTest`.
 
