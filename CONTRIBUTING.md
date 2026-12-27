@@ -68,6 +68,17 @@ that line and lists every modification. An `--XFAIL--` that starts *passing*
 fails the target: run-tests only warns, and a reason gone stale is worth
 catching.
 
+## Running the suites of libraries written for ext-imap
+
+```bash
+make thirdparty
+make thirdparty LIBRARIES=webklex
+```
+
+Runs the test suites of ddeboer/imap, Webklex/php-imap and barbushin/php-imap against this checkout, on a PHP without ext-imap. CI runs it once a week, and by hand before a release: `gh workflow run weekly.yml`. Each library is pinned to a commit in `tests/thirdparty/run.sh`.
+
+A failing test is a finding, unless `tests/thirdparty/<library>.excluded` names it with a reason: it fails with ext-imap too, or for a divergence listed in the README. A name there that stops failing turns the run red as well. A bug found this way becomes a small test in the suites that run on every push.
+
 ## Auditing against a second server
 
 ```bash
