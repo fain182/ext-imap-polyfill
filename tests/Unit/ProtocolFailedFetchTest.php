@@ -71,6 +71,53 @@ class ProtocolFailedFetchTest extends TestCase
         $this->stream->assertWritten('TAG3 FETCH 4:4 (UID)');
     }
 
+    public function test_a_flag_change_volunteered_before_a_message_is_asked_for_is_not_its_answer(): void
+    {
+        $protocol = $this->selected([
+            'TAG2 NO locked',
+            '* 1 FETCH (FLAGS () RFC822.SIZE 10)',
+            '* 3 FETCH (FLAGS (\Seen))',
+            'TAG3 OK FETCH completed',
+            'TAG4 NO locked',
+            '* 3 FETCH (FLAGS (\Seen) RFC822.SIZE 30)',
+            'TAG5 OK FETCH completed',
+        ]);
+
+        $this->assertSame(['flags' => ['\Seen'], 'size' => 30], $protocol->flagsAndSizes([1, 2, 3])[3]);
+    }
+
+    public function test_what_arrived_of_a_message_before_a_refusal_is_kept(): void
+    {
+        $protocol = $this->selected([
+            '* 1 FETCH (FLAGS (\Seen))',
+            'TAG2 NO no size to be had',
+        ]);
+
+        $this->assertSame([1 => ['flags' => ['\Seen'], 'size' => 0]], $protocol->flagsAndSizes([1]));
+    }
+
+    public function test_the_uids_that_arrived_before_a_refusal_are_known(): void
+    {
+        $protocol = $this->selected(['* 1 FETCH (UID 7)', '* 2 FETCH (UID 8)', 'TAG2 NO locked']);
+
+        $this->assertSame([7, 8, 0], $protocol->uidTable()->uids());
+        $this->assertSame(['locked'], imap_errors());
+    }
+
+    public function test_the_uids_that_arrived_before_a_loss_are_known(): void
+    {
+        $protocol = $this->selected(['* 1 FETCH (UID 7)', '* 2 FETCH (UID 8)']);
+
+        $this->assertSame([1 => 7, 2 => 8, 3 => 0], $protocol->uids([1, 2, 3]));
+    }
+
+    public function test_a_uid_that_arrived_before_a_refusal_is_held(): void
+    {
+        $protocol = $this->selected(['* 1 FETCH (UID 7)', '* 2 FETCH (UID 8)', 'TAG2 NO locked']);
+
+        $this->assertTrue($protocol->holdsUid(8));
+    }
+
     /**
      * @param list<string> $replies
      */
