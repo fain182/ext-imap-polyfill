@@ -388,15 +388,10 @@ final class Protocol implements ConnectionBackend
         return $held || $failure === null ? $held : throw $failure;
     }
 
-    /** Each uid is learned as it is read, so those a failure cut off do not take the others with them. */
+    /** readFetch() learns the uids: those a failure cut off do not take the others with them. */
     private function fetchUids(string $set): void
     {
-        $messages = $this->connection->messages();
-
-        $this->readFetch($set, ['UID'], UidMode::Msgno, static function (int $msgno, array $pairs) use ($messages): void {
-            if (isset($pairs['UID'])) {
-                $messages->learnUid($msgno, (int) $pairs['UID']);
-            }
+        $this->readFetch($set, ['UID'], UidMode::Msgno, static function (): void {
         });
     }
 
@@ -625,10 +620,6 @@ final class Protocol implements ConnectionBackend
                 static function (int $msgno, array $message) use ($messages): void {
                     $internalDate = (string) ($message['INTERNALDATE'] ?? InternalDate::UNREAD);
                     $size = (int) ($message['RFC822.SIZE'] ?? 0);
-
-                    if (isset($message['UID'])) {
-                        $messages->learnUid($msgno, (int) $message['UID']);
-                    }
 
                     $messages->learnSortKeys($msgno, array_key_exists('ENVELOPE', $message)
                         ? SortKeys::withEnvelope(self::envelope($message['ENVELOPE'], ''), $internalDate, $size)
@@ -966,17 +957,20 @@ final class Protocol implements ConnectionBackend
 
     /**
      * Sends the FETCH, and hands $each every FETCH response as it is read,
-     * whichever message it names.
+     * whichever message it names. A uid it carries is learned, asked for or
+     * not, as imap_parse_unsolicited() files it.
      *
      * @param string[] $items
      * @param \Closure(int, array<string, mixed>): void $each
      */
     private function readFetch(string $set, array $items, UidMode $uidMode, \Closure $each): void
     {
+        $messages = $this->connection->messages();
+
         $this->connection->sendAndEach(
             $uidMode === UidMode::Uid ? 'UID FETCH' : 'FETCH',
             [$set, '('.implode(' ', $items).')'],
-            static function (Response $response) use ($uidMode, $each): void {
+            static function (Response $response) use ($uidMode, $each, $messages): void {
                 if ($response->keyword !== 'FETCH') {
                     return;
                 }
@@ -987,6 +981,10 @@ final class Protocol implements ConnectionBackend
                 }
 
                 $pairs = self::pairs($data);
+
+                if (isset($pairs['UID'])) {
+                    $messages->learnUid((int) $response->number, (int) $pairs['UID']);
+                }
 
                 // An unsolicited FETCH carries no UID even during a UID FETCH,
                 // which leaves it naming no message this command is about.

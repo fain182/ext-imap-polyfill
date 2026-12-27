@@ -118,6 +118,21 @@ class ProtocolFailedFetchTest extends TestCase
         $this->assertTrue($protocol->holdsUid(8));
     }
 
+    public function test_a_uid_a_listing_brought_is_not_asked_for_again(): void
+    {
+        $protocol = $this->selected([
+            '* 1 FETCH (UID 7 ENVELOPE (NIL "one" NIL NIL NIL NIL NIL NIL NIL NIL))',
+            'TAG2 OK FETCH completed',
+            'TAG3 NO uids are not to be had',
+        ]);
+        $protocol->eachSummary([1], UidMode::Msgno, static function (): void {
+        });
+
+        $this->assertTrue($protocol->holdsUid(7));
+        $this->assertSame([1 => 7], $protocol->uids([1]));
+        $this->stream->assertWritten('TAG2 FETCH 1 (UID ENVELOPE BODY.PEEK[HEADER.FIELDS (REFERENCES)] INTERNALDATE RFC822.SIZE FLAGS)');
+    }
+
     /**
      * @param list<string> $replies
      */

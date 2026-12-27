@@ -126,7 +126,7 @@ final class MessageCache
 
     public function learnUid(int $msgno, int $uid): void
     {
-        if ($this->uids !== null && array_key_exists($msgno - 1, $this->uids)) {
+        if ($this->uids !== null && array_key_exists($msgno - 1, $this->uids) && $this->uids[$msgno - 1] !== $uid) {
             $this->table = null;
             $this->uids[$msgno - 1] = $uid;
         }
