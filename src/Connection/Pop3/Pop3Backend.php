@@ -11,6 +11,8 @@ use ImapPolyfill\Connection\MessageCache;
 use ImapPolyfill\Connection\UidTable;
 use ImapPolyfill\Connection\UidMode;
 use ImapPolyfill\Message\BodyPart;
+use ImapPolyfill\Message\Envelope;
+use ImapPolyfill\Message\InternalDate;
 use ImapPolyfill\Message\MailDate;
 use ImapPolyfill\Message\MessageSequence;
 use ImapPolyfill\Message\MessageSummary;
@@ -33,9 +35,6 @@ use ImapPolyfill\Support\ErrorStack;
 final class Pop3Backend implements ConnectionBackend
 {
     private const UID_MODE = UidMode::Uid;
-
-    /** What a message with no date c-client has read is dated: POP3 has no INTERNALDATE. */
-    private const NO_INTERNAL_DATE = ' 1-Jan-1970 00:00:00 +0000';
 
     /** The flags mail_parse_flags() knows, by their lowercase name. */
     private const SYSTEM_FLAGS = [
@@ -96,6 +95,9 @@ final class Pop3Backend implements ConnectionBackend
 
     /** @var array<int, int>|null uid => the size LIST gave it, read on first need */
     private ?array $listedSizes = null;
+
+    /** The connection found lost during this call, until logLoss() reports it. */
+    private ?ConnectionClosedException $loss = null;
 
     /**
      * @param bool $loser the spec's /loser: pop3.c then trusts neither LIST
@@ -244,18 +246,14 @@ final class Pop3Backend implements ConnectionBackend
 
         try {
             return $this->structure($uid)->toBodyPart();
-        } catch (ConnectionClosedException $e) {
-            // mail_fetch_structure() ignores what pop3_text() answered, and
-            // parses the header it has over a body of nothing.
-            ErrorStack::push($e->getMessage());
-
-            return MimeBody::parse($this->headerCache[$uid] ?? new RawMessage(''))->toBodyPart();
+        } finally {
+            $this->logLoss();
         }
     }
 
     public function eachSummary(array $ids, UidMode $uidMode, \Closure $each): void
     {
-        foreach ($this->fetch(['UID', 'FLAGS', 'INTERNALDATE', 'RFC822.SIZE'], $ids, null, $uidMode) as $id => $message) {
+        foreach ($this->read(['UID', 'FLAGS', 'INTERNALDATE', 'RFC822.SIZE'], $ids, $uidMode) as $id => $message) {
             $each($id, new MessageSummary(
                 (int) $message['UID'],
                 $message['FLAGS'],
@@ -264,6 +262,16 @@ final class Pop3Backend implements ConnectionBackend
                 $this->header((int) $message['UID'])->getEnvelope(),
             ));
         }
+
+        $this->logLoss();
+    }
+
+    public function flagsAndSizes(array $msgnos): array
+    {
+        return array_map(
+            static fn (array $message): array => ['flags' => $message['FLAGS'], 'size' => (int) $message['RFC822.SIZE']],
+            $this->fetch(['FLAGS', 'RFC822.SIZE'], $msgnos, null, UidMode::Msgno),
+        );
     }
 
     public function sortKeys(array $msgnos, SortCriterion $criterion): array
@@ -279,7 +287,7 @@ final class Pop3Backend implements ConnectionBackend
                 $this->eachSummary($missing, UidMode::Msgno, function (int $msgno, MessageSummary $summary) use ($arrivals): void {
                     $this->messages->learnSortKeys(
                         $msgno,
-                        SortKeys::withEnvelope($summary->envelope, $arrivals[$msgno], $summary->size),
+                        SortKeys::withEnvelope($summary->envelope ?? Envelope::empty(), $arrivals[$msgno], $summary->size),
                     );
                 });
             } else {
@@ -316,6 +324,8 @@ final class Pop3Backend implements ConnectionBackend
                 $ids[] = $uidMode === self::UID_MODE ? $uid : $msgno;
             }
         }
+
+        $this->logLoss();
 
         return $ids;
     }
@@ -361,6 +371,20 @@ final class Pop3Backend implements ConnectionBackend
     }
 
     public function fetch(array $items, array $ids, ?int $to, UidMode $uidMode): array
+    {
+        $result = $this->read($items, $ids, $uidMode);
+        $this->logLoss();
+
+        return $result;
+    }
+
+    /**
+     * @param string[] $items
+     * @param int[] $ids
+     *
+     * @return array<int, mixed>
+     */
+    private function read(array $items, array $ids, UidMode $uidMode): array
     {
         $uids = [];
         foreach ($ids as $id) {
@@ -448,7 +472,7 @@ final class Pop3Backend implements ConnectionBackend
         $date = $written === null ? null : MailDate::writtenBy($written);
 
         if ($date === null) {
-            return self::NO_INTERNAL_DATE;
+            return InternalDate::UNREAD;
         }
 
         if ($date->day === 0) {
@@ -465,7 +489,7 @@ final class Pop3Backend implements ConnectionBackend
      */
     private function arrivalDate(int $uid): string
     {
-        return ($this->headerCache[$uid] ?? null)?->hasEnvelope() ? $this->internalDate($uid) : self::NO_INTERNAL_DATE;
+        return ($this->headerCache[$uid] ?? null)?->hasEnvelope() ? $this->internalDate($uid) : InternalDate::UNREAD;
     }
 
     /**
@@ -653,15 +677,6 @@ final class Pop3Backend implements ConnectionBackend
         throw new \RuntimeException('Copy not valid for POP3');
     }
 
-    /**
-     * POP3 has no CHECK, and nothing a server says during a session can
-     * change what the session holds, so there is no count to bring up to date.
-     */
-    public function check(): void
-    {
-        $this->protocol->noop();
-    }
-
     public function noop(): void
     {
         $this->protocol->noop();
@@ -747,8 +762,9 @@ final class Pop3Backend implements ConnectionBackend
     }
 
     /**
-     * A message the server will not hand over is an empty one, here and in
-     * header(), and nothing is logged: pop3_send() never calls mm_log(),
+     * A message the server will not hand over, or lost the connection
+     * before sending, is an empty one, here and in header(). Of a refusal
+     * nothing is logged: pop3_send() never calls mm_log(),
      * pop3_header() answers "" and mail_fetch_structure() builds an empty
      * envelope from it, so the messages around it are still listed. The
      * refusal is not kept: pop3_cache() leaves nothing cached, and the
@@ -759,19 +775,51 @@ final class Pop3Backend implements ConnectionBackend
     private function rawMessage(int $uid): RawMessage
     {
         if ($this->lastRetr === null || $this->lastRetrUid !== $uid) {
-            try {
-                $message = new RawMessage($this->protocol->retr($uid));
-            } catch (CommandFailedException) {
+            $raw = $this->ask(fn (): string => $this->protocol->retr($uid));
+
+            if ($raw === null) {
                 return new RawMessage('');
             }
 
-            $this->lastRetr = $message;
+            $this->lastRetr = new RawMessage($raw);
             $this->lastRetrUid = $uid;
             $this->headerCache[$uid] ??= new RawMessage($this->lastRetr->getHeaderBlock());
             $this->retrSizes[$uid] = strlen($this->lastRetr->getRaw());
         }
 
         return $this->lastRetr;
+    }
+
+    /**
+     * @template T
+     *
+     * @param \Closure(): T $command
+     *
+     * @return T|null null when the server refused, or the connection was lost
+     */
+    private function ask(\Closure $command): mixed
+    {
+        try {
+            return $command();
+        } catch (CommandFailedException) {
+            return null;
+        } catch (ConnectionClosedException $e) {
+            $this->loss ??= $e;
+
+            return null;
+        }
+    }
+
+    /**
+     * Once per call, however many messages it left empty. The extension logs
+     * nothing here; Pop3Protocol::stream() says why this does.
+     */
+    private function logLoss(): void
+    {
+        if ($this->loss !== null) {
+            ErrorStack::push($this->loss->getMessage());
+            $this->loss = null;
+        }
     }
 
     /**
@@ -784,9 +832,10 @@ final class Pop3Backend implements ConnectionBackend
     {
         if (!isset($this->headerCache[$uid])) {
             if ($this->answersTop()) {
-                try {
-                    $this->headerCache[$uid] = new RawMessage($this->protocol->top($uid, 0));
-                } catch (CommandFailedException) {
+                $raw = $this->ask(fn (): string => $this->protocol->top($uid, 0));
+
+                if ($raw !== null) {
+                    $this->headerCache[$uid] = new RawMessage($raw);
                 }
             } else {
                 $this->rawMessage($uid);
@@ -842,13 +891,10 @@ final class Pop3Backend implements ConnectionBackend
     private function listedSizes(): array
     {
         if ($this->listedSizes === null) {
-            try {
-                $this->listedSizes = !$this->loser && $this->capabilities() !== null ? $this->protocol->list() : [];
-            } catch (CommandFailedException) {
-                // pop3_open() goes without the sizes of a server that
-                // refuses LIST.
-                $this->listedSizes = [];
-            }
+            // pop3_open() goes without the sizes of a server that refuses LIST.
+            $this->listedSizes = !$this->loser && $this->capabilities() !== null
+                ? $this->ask($this->protocol->list(...)) ?? []
+                : [];
         }
 
         return $this->listedSizes;
@@ -863,7 +909,7 @@ final class Pop3Backend implements ConnectionBackend
     private function capabilities(): ?array
     {
         if (!$this->capabilitiesRead) {
-            $this->capabilities = $this->protocol->capa();
+            $this->capabilities = $this->ask($this->protocol->capa(...));
             $this->capabilitiesRead = true;
         }
 
@@ -882,9 +928,11 @@ final class Pop3Backend implements ConnectionBackend
         if (!isset($this->structureCache[$uid])) {
             $message = $this->rawMessage($uid);
 
-            // Refused: parsed for this answer, and asked for again by the next.
+            // Not handed over: mail_fetch_structure() ignores what pop3_text()
+            // answered, and parses the header it has over a body of nothing.
+            // That is for this answer only, and the next asks again.
             if ($this->lastRetrUid !== $uid) {
-                return MimeBody::parse($message);
+                return MimeBody::parse($this->headerCache[$uid] ?? $message);
             }
 
             // mail_fetch_structure() frees the envelope it has when the body

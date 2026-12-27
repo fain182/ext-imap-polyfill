@@ -94,7 +94,7 @@ final class MessageCache
      */
     public function unknownUids(): array
     {
-        // A table is only ever built once every uid is known.
+        // A table is only kept once every uid is known.
         if ($this->table !== null) {
             return [];
         }
@@ -158,9 +158,9 @@ final class MessageCache
     }
 
     /**
-     * Of these messages, the keys of the ones a fetch has answered for: one
-     * the server left out is left out of the sort, as it was never in the
-     * cache to sort.
+     * The keys of these messages, those of an empty message for one no fetch
+     * has answered for: mail_sort_loadcache() makes an entry for each message
+     * to sort before it reads any.
      *
      * @param list<int> $msgnos
      *
@@ -170,8 +170,8 @@ final class MessageCache
     {
         $keys = [];
         foreach ($msgnos as $msgno) {
-            if (($known = $this->sortKeys[$msgno - 1] ?? null) !== null) {
-                $keys[$msgno] = $known;
+            if (array_key_exists($msgno - 1, $this->sortKeys)) {
+                $keys[$msgno] = $this->sortKeys[$msgno - 1] ?? SortKeys::unread();
             }
         }
 
@@ -179,9 +179,9 @@ final class MessageCache
     }
 
     /**
-     * The folder's uid table, which needs every uid to be known. Built once
-     * per state of the cache: imap_uid() is routinely called once per
-     * message, and each call asks this.
+     * The folder's uid table, a uid not known being 0 in it. Built once per
+     * state of the cache when every uid is known: imap_uid() is routinely
+     * called once per message, and each call asks this.
      */
     public function uidTable(): UidTable
     {
@@ -191,14 +191,16 @@ final class MessageCache
 
         $byMsgno = [];
         foreach ($this->counted() as $index => $uid) {
-            if ($uid === null) {
-                throw new \LogicException('uid of message '.($index + 1).' asked for before it was learned');
-            }
-
-            $byMsgno[$index + 1] = $uid;
+            $byMsgno[$index + 1] = $uid ?? 0;
         }
 
-        return $this->table = new UidTable($byMsgno);
+        $table = new UidTable($byMsgno);
+
+        if (!in_array(0, $byMsgno, true)) {
+            $this->table = $table;
+        }
+
+        return $table;
     }
 
     /**

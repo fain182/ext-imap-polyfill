@@ -11,13 +11,15 @@ final class MessageSummary
 {
     /**
      * @param list<string> $flags
+     * @param Envelope|null $envelope null where the fetch brought none, which
+     *                                c-client tells apart from an empty one
      */
     public function __construct(
         public readonly int $uid,
         public readonly array $flags,
         public readonly string $internalDate,
         public readonly int $size,
-        public readonly Envelope $envelope,
+        public readonly ?Envelope $envelope,
     ) {
     }
 }

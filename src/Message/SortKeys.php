@@ -23,6 +23,12 @@ final class SortKeys
         return new self(SortKey::arrival($internalDate), $size, null);
     }
 
+    /** Of a message the server did not hand over, which is sorted all the same. */
+    public static function unread(): self
+    {
+        return self::fast(InternalDate::UNREAD, 0);
+    }
+
     public static function withEnvelope(Envelope $envelope, string $internalDate, int $size): self
     {
         $arrival = SortKey::arrival($internalDate);
@@ -40,17 +46,17 @@ final class SortKeys
         return match ($criterion) {
             SortCriterion::Arrival => $this->arrival,
             SortCriterion::Size => $this->size,
-            SortCriterion::Date => $this->envelope($criterion)->date,
-            SortCriterion::From => $this->envelope($criterion)->from,
-            SortCriterion::To => $this->envelope($criterion)->to,
-            SortCriterion::Cc => $this->envelope($criterion)->cc,
-            SortCriterion::Subject => $this->envelope($criterion)->subject,
+            SortCriterion::Date => $this->envelope()->date,
+            SortCriterion::From => $this->envelope()->from,
+            SortCriterion::To => $this->envelope()->to,
+            SortCriterion::Cc => $this->envelope()->cc,
+            SortCriterion::Subject => $this->envelope()->subject,
         };
     }
 
-    private function envelope(SortCriterion $criterion): EnvelopeSortKeys
+    /** An envelope that was asked for and never came sorts as an empty one. */
+    private function envelope(): EnvelopeSortKeys
     {
-        return $this->envelope
-            ?? throw new \LogicException("Sort by {$criterion->name} asked of keys loaded without the envelope");
+        return $this->envelope ?? EnvelopeSortKeys::of(Envelope::empty(), $this->arrival);
     }
 }

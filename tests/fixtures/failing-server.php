@@ -5,9 +5,11 @@
 // from argv[4] on. The first message it is asked for stops right after
 // argv[3], and argv[2] says what follows: "close" hangs up, "stall" keeps the
 // rest back. Standard input carries the test's orders, each acknowledged with
-// a line once carried out, and its end is the end of this process. A message with
-// an "X-Locked:" header is refused to FETCH, and over POP3 to DELE. A FETCH of uids
-// is answered for every message, each having its number for uid.
+// a line once carried out, and its end is the end of this process: "hang up",
+// "send the rest", "refuse" every command from now on, or "deliver" one more
+// message, announced along with the next answer. A message with an "X-Locked:"
+// header is refused to TOP, RETR and DELE, and left out of a FETCH, which then
+// ends in a refusal, unless it asks for uids alone. Each message has its number for uid.
 
 use ImapPolyfill\Support\Diagnostics;
 
@@ -23,6 +25,8 @@ $client = stream_socket_accept($listener, 10);
 $listening = true;
 $interrupted = false;
 $heldBack = '';
+$refusing = false;
+$announcement = '';
 
 $hangUp = static function () use ($client, &$listening): void {
     fclose($client);
@@ -47,46 +51,102 @@ $sendMessage = static function (string $answer) use ($client, $afterCut, $cutAft
     }
 };
 
-$answerImap = static function (string $line) use ($client, $messages, $sendMessage): void {
+/** The value of one FETCH item, for messages of a single text part. */
+$fetchItem = static function (string $item, int $number) use (&$messages): string {
+    [$header, $text] = explode("\r\n\r\n", $messages[$number - 1], 2);
+    $field = static fn (string $name): string => preg_match("/^{$name}: (.*)$/mi", $header, $match) === 1 ? '"'.rtrim($match[1]).'"' : 'NIL';
+    $literal = static fn (string $bytes): string => '{'.strlen($bytes)."}\r\n".$bytes;
+    $lines = substr_count($text, "\n");
+
+    return match (true) {
+        $item === 'UID' => (string) $number,
+        $item === 'FLAGS' => '(\Seen)',
+        $item === 'INTERNALDATE' => sprintf('"%02d-Feb-2024 10:00:00 +0000"', $number),
+        $item === 'RFC822.SIZE' => (string) strlen($messages[$number - 1]),
+        $item === 'ENVELOPE' => '('.$field('Date').' '.$field('Subject').str_repeat(' NIL', 7).' '.$field('Message-ID').')',
+        $item === 'BODYSTRUCTURE' => '("TEXT" "PLAIN" NIL NIL NIL "7BIT" '.strlen($text)." {$lines})",
+        $item === 'RFC822.HEADER', $item === 'BODY[HEADER]' => $literal("{$header}\r\n\r\n"),
+        $item === 'BODY[TEXT]', $item === 'BODY[1]' => $literal($text),
+        $item === 'BODY[]' => $literal($messages[$number - 1]),
+        str_starts_with($item, 'BODY[HEADER.FIELDS') => $literal("\r\n"),
+        default => 'NIL',
+    };
+};
+
+$answerFetch = static function (string $tag, string $set, string $wanted) use ($client, &$messages, $fetchItem, $sendMessage): void {
+    $numbers = [];
+    foreach (explode(',', str_replace('*', (string) count($messages), $set)) as $range) {
+        $ends = array_map(intval(...), explode(':', $range));
+        array_push($numbers, ...range($ends[0], $ends[1] ?? $ends[0]));
+    }
+    $numbers = array_filter($numbers, static fn (int $number): bool => isset($messages[$number - 1]));
+
+    preg_match_all('/[A-Z][A-Z0-9.]*(?:\[[^\]]*\])?/', str_replace('.PEEK[', '[', strtoupper($wanted)), $items);
+
+    $answer = '';
+    $completion = 'OK done';
+    foreach ($numbers as $number) {
+        if ($items[0] !== ['UID'] && str_contains($messages[$number - 1], 'X-Locked:')) {
+            $completion = 'NO locked';
+
+            continue;
+        }
+
+        $pairs = array_map(static fn (string $item): string => $item.' '.$fetchItem($item, $number), $items[0]);
+        $answer .= "* {$number} FETCH (".implode(' ', $pairs).")\r\n";
+    }
+    $answer .= "{$tag} {$completion}\r\n";
+
+    if ($items[0] === ['BODY[TEXT]'] && $answer[0] === '*') {
+        $sendMessage($answer);
+    } else {
+        fwrite($client, $answer);
+    }
+};
+
+$answerImap = static function (string $line) use ($client, &$messages, &$announcement, &$refusing, $answerFetch): void {
     [$tag, $command] = explode(' ', $line, 2);
     $done = "{$tag} OK done\r\n";
 
-    if (preg_match('/^FETCH (\d+) /i', $command, $fetch) === 1 && str_contains($messages[$fetch[1] - 1], 'X-Locked:')) {
-        fwrite($client, "{$tag} NO locked\r\n");
+    if ($refusing) {
+        fwrite($client, "{$tag} NO refused\r\n");
 
         return;
     }
 
-    if (preg_match('/^FETCH (\d+) \(?BODY(?:\.PEEK)?\[TEXT\]\)?$/i', $command, $fetch) === 1) {
-        $text = explode("\r\n\r\n", $messages[$fetch[1] - 1], 2)[1];
-        $sendMessage("* {$fetch[1]} FETCH (BODY[TEXT] {".strlen($text)."}\r\n{$text})\r\n{$done}");
+    fwrite($client, $announcement);
+    $announcement = '';
 
-        return;
-    }
-
-    if (preg_match('/^FETCH \S+ \(?UID\)?$/i', $command) === 1) {
-        foreach (array_keys($messages) as $index) {
-            fwrite($client, '* '.($index + 1).' FETCH (UID '.($index + 1).")\r\n");
-        }
-        fwrite($client, $done);
+    if (preg_match('/^(UID )?FETCH (\S+) (.*)$/i', $command, $fetch) === 1) {
+        $answerFetch($tag, $fetch[2], $fetch[1] === '' ? $fetch[3] : 'UID '.str_replace('UID', '', $fetch[3]));
 
         return;
     }
 
     $count = count($messages);
+    $all = implode(' ', range(1, max(1, $count)));
     fwrite($client, match (strtoupper(strtok($command, ' '))) {
         'CAPABILITY' => "* CAPABILITY IMAP4rev1\r\n{$done}",
         'SELECT' => "* FLAGS (\\Deleted \\Seen)\r\n* {$count} EXISTS\r\n* 0 RECENT\r\n* OK [UIDVALIDITY 1] valid\r\n{$done}",
+        'SEARCH' => "* SEARCH {$all}\r\n{$done}",
+        'UID' => str_starts_with(strtoupper($command), 'UID SEARCH') ? "* SEARCH {$all}\r\n{$done}" : $done,
         'LOGIN', 'STORE', 'NOOP', 'EXPUNGE' => $done,
         'LOGOUT' => "* BYE logging out\r\n{$done}",
         default => "{$tag} BAD unexpected command: {$command}\r\n",
     });
 };
 
-$answerPop3 = static function (string $line) use ($client, $messages, $sendMessage): void {
+$answerPop3 = static function (string $line) use ($client, $messages, &$refusing, $sendMessage): void {
     $words = explode(' ', $line);
+    $command = strtoupper($words[0]);
 
-    if (strtoupper($words[0]) === 'RETR') {
+    if ($refusing || (in_array($command, ['TOP', 'RETR', 'DELE'], true) && str_contains($messages[$words[1] - 1], 'X-Locked:'))) {
+        fwrite($client, "-ERR locked\r\n");
+
+        return;
+    }
+
+    if ($command === 'RETR') {
         $sendMessage("+OK\r\n{$messages[$words[1] - 1]}.\r\n");
 
         return;
@@ -97,13 +157,12 @@ $answerPop3 = static function (string $line) use ($client, $messages, $sendMessa
         $sizes .= ($index + 1).' '.strlen($message)."\r\n";
     }
 
-    fwrite($client, match (strtoupper($words[0])) {
+    fwrite($client, match ($command) {
         'CAPA' => "+OK\r\nUSER\r\nTOP\r\n.\r\n",
         'STAT' => '+OK '.count($messages).' '.strlen(implode('', $messages))."\r\n",
         'LIST' => "+OK\r\n{$sizes}.\r\n",
         'TOP' => "+OK\r\n".explode("\r\n\r\n", $messages[$words[1] - 1], 2)[0]."\r\n\r\n.\r\n",
-        'DELE' => str_contains($messages[$words[1] - 1], 'X-Locked:') ? "-ERR locked\r\n" : "+OK\r\n",
-        'USER', 'PASS', 'NOOP', 'QUIT' => "+OK\r\n",
+        'USER', 'PASS', 'DELE', 'NOOP', 'QUIT' => "+OK\r\n",
         default => "-ERR unexpected command: {$line}\r\n",
     });
 };
@@ -122,10 +181,19 @@ while (true) {
             exit;
         }
 
-        if (trim($order) === 'hang up') {
-            $hangUp();
-        } else {
-            fwrite($client, $heldBack);
+        switch (trim($order)) {
+            case 'hang up':
+                $hangUp();
+                break;
+            case 'refuse':
+                $refusing = true;
+                break;
+            case 'deliver':
+                $messages[] = "Subject: New\r\n\r\nJust in\r\n";
+                $announcement = '* '.count($messages)." EXISTS\r\n";
+                break;
+            default:
+                fwrite($client, $heldBack);
         }
 
         echo "done\n";

@@ -52,6 +52,12 @@ final class Envelope
     ) {
     }
 
+    /** What reading the fields of a message without an envelope comes to. */
+    public static function empty(): self
+    {
+        return new self(null, null, null, null, null, []);
+    }
+
     /**
      * rfc822_parse_msg() over a header block. Address complaints go on the
      * error stack here, in the order the headers were written.

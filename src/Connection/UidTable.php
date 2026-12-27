@@ -12,10 +12,11 @@ final class UidTable
     /** @var array<int, int> uid => msgno */
     private array $msgnos;
 
-    /** @param array<int, int> $byMsgno msgno => uid */
+    /** @param array<int, int> $byMsgno msgno => uid, 0 for one the server did not tell, as mail_uid() answers */
     public function __construct(private readonly array $byMsgno)
     {
         $this->msgnos = array_flip($byMsgno);
+        unset($this->msgnos[0]);
     }
 
     /**
