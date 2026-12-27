@@ -15,6 +15,10 @@ run that finds something has done its job the moment the case is reduced —
 what belongs in the suite afterwards is a characterization test in
 `tests/Integration`, not a fuzzer nobody runs twice.
 
+`.github/workflows/weekly.yml` runs it once a week, and by hand before a
+release, with the run's id as the seed. To repeat a run, take `FUZZ_SEED` and
+`FUZZ_COUNT` from the `generate-corpus.php` line of its log.
+
 ## The four pieces
 
 - `generate-corpus.php` writes the inputs, one hex-encoded per line. Random

@@ -1,0 +1,31 @@
+name: Weekly
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  # By hand, before a release.
+  workflow_dispatch:
+
+jobs:
+  fuzz:
+    name: "Differential fuzzing vs real ext-imap"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # ext-imap off: with it on, the polyfill side of the comparison would be
+      # the real extension too.
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: ':imap, intl'
+          coverage: none
+
+      - name: Composer install
+        run: make install
+
+      # The run id is the seed, so that every run draws a new corpus. make
+      # prints the command line it runs, seed included.
+      - name: Fuzz
+        run: make fuzz FUZZ_SEED=${{ github.run_id }} FUZZ_COUNT=20000
