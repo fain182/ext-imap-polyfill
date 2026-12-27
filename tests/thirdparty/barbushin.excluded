@@ -1,0 +1,4 @@
+# Fails with ext-imap too: expects a message starting with "[AUTHENTICATIONFAILED]", where the library throws the whole error stack as JSON.
+PhpImap\ImapTest::testOpenFailure with data set "CI ENV with invalid password"
+# Fails with ext-imap too: expects "; charset=binary" in data: URIs, where the library writes only the media type, and a second image, where it embeds the first one twice.
+PhpImap\LiveMailboxIssue514Test::testEmbed with data set "CI ENV"
