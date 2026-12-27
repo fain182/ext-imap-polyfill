@@ -5,7 +5,8 @@ namespace ImapPolyfill\Tests\Support;
 /**
  * An IMAP or POP3 server in a process of its own, on loopback, for the
  * failures neither fixture can be made to have: it breaks off the first
- * message it is asked for, or hangs up when told to.
+ * message it is asked for, or hangs up, refuses or announces new mail when
+ * told to.
  */
 final class FailingServer
 {
@@ -60,6 +61,18 @@ final class FailingServer
     public function sendTheRest(): void
     {
         $this->order('send the rest');
+    }
+
+    /** Every command from now on is refused. */
+    public function refuseEverything(): void
+    {
+        $this->order('refuse');
+    }
+
+    /** One more message arrives, announced along with the answer to the next IMAP command. */
+    public function deliver(): void
+    {
+        $this->order('deliver');
     }
 
     public function stop(): void

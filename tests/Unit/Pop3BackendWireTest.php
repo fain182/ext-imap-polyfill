@@ -457,4 +457,24 @@ class Pop3BackendWireTest extends TestCase
         $this->assertSame([1], $this->backend->search(SearchProgram::parse('FROM alice BODY needle'), UidMode::Msgno));
         $this->assertSame("STAT\r\nCAPA\r\nTOP 1 0\r\nTOP 2 0\r\nRETR 1\r\n", $this->serverSaw());
     }
+
+    /** The last answer of a batch cut short closes the stream, and the next batch finds it closed. */
+    public function test_a_loss_at_the_end_of_a_batch_keeps_the_headers_that_arrived(): void
+    {
+        $this->serverReplies([
+            '+OK 65 6500',
+            '+OK', 'TOP', 'PIPELINING', '.',
+            ...array_merge(...array_fill(0, 63, ['+OK', 'Subject: a', '', '.'])),
+            '+OK', 'Subject: cut',
+        ]);
+        stream_socket_shutdown($this->server, STREAM_SHUT_WR);
+        $this->backend->selectOrExamineFolder('INBOX', false);
+
+        $headers = $this->backend->fetch(['RFC822.HEADER'], range(1, 65), null, UidMode::Msgno);
+        imap_errors();
+
+        $this->assertCount(65, $headers);
+        $this->assertSame("Subject: a\r\n\r\n", $headers[63]);
+        $this->assertSame('', $headers[65]);
+    }
 }

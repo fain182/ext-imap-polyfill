@@ -230,7 +230,8 @@ final class Pop3Protocol
      *
      * @param list<int> $msgnos
      *
-     * @return array<int, string> msgno => answer; one the server refused is left out
+     * @return array<int, string> msgno => answer; one the server refused, or
+     *                            the connection was lost before, is left out
      */
     public function topEach(array $msgnos, int $numLines): array
     {
@@ -253,20 +254,24 @@ final class Pop3Protocol
     {
         $answers = [];
 
-        foreach (array_chunk($msgnos, self::PIPELINE_WINDOW) as $window) {
-            foreach ($window as $msgno) {
-                $this->writeLine($command($msgno));
-            }
-
-            foreach ($window as $msgno) {
-                try {
-                    $this->readSingleLine();
-                } catch (CommandFailedException) {
-                    continue;
+        try {
+            foreach (array_chunk($msgnos, self::PIPELINE_WINDOW) as $window) {
+                foreach ($window as $msgno) {
+                    $this->writeLine($command($msgno));
                 }
 
-                $answers[$msgno] = $this->joinLines($this->readMultilineData());
+                foreach ($window as $msgno) {
+                    try {
+                        $this->readSingleLine();
+                    } catch (CommandFailedException) {
+                        continue;
+                    }
+
+                    $answers[$msgno] = $this->joinLines($this->readMultilineData());
+                }
             }
+        } catch (ConnectionClosedException) {
+            // Whoever reads a message left out finds the connection closed.
         }
 
         return $answers;

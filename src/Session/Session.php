@@ -10,7 +10,6 @@ use ImapPolyfill\Connection\Credentials;
 use ImapPolyfill\Connection\FolderState;
 use ImapPolyfill\Connection\LoginRefused;
 use ImapPolyfill\Connection\LoginTrials;
-use ImapPolyfill\Connection\UidMode;
 use ImapPolyfill\Mailbox\MailboxSpec;
 use ImapPolyfill\Mailbox\Service;
 use ImapPolyfill\Support\Diagnostics;
@@ -303,9 +302,8 @@ final class Session
         }
 
         try {
-            // A live query, unlike the cached counters imap_num_msg() reads:
-            // CHECK makes the server report the folder's current state.
-            $this->connection->check();
+            // The answer to the ping carried the folder's current counts,
+            // which the extension relies on too: it sends no CHECK.
             $status = $this->connection->selectOrExamine();
         } catch (\Throwable $e) {
             ErrorStack::push($e->getMessage());
@@ -335,15 +333,7 @@ final class Session
             $deleted = 0;
             $size = 0;
             if ($exists > 0) {
-                $data = $this->connection->backend()->fetch(
-                    ['FLAGS', 'RFC822.SIZE'],
-                    range(1, $exists),
-                    null,
-                    UidMode::Msgno,
-                );
-
-                foreach ($data as $message) {
-                    $flags = $message['FLAGS'];
+                foreach ($this->connection->backend()->flagsAndSizes(range(1, $exists)) as ['flags' => $flags, 'size' => $octets]) {
                     // c-client counts a message as unread when it is unseen
                     // *or* recent (MESSAGECACHE's `!seen || recent`), not
                     // just unseen.
@@ -355,7 +345,7 @@ final class Session
                         $deleted++;
                     }
 
-                    $size += (int) $message['RFC822.SIZE'];
+                    $size += $octets;
                 }
             }
         } catch (\Throwable $e) {

@@ -31,7 +31,7 @@ final class ThreadMessage
      */
     public static function of(int $msgno, MessageSummary $summary, bool $fromOverview): self
     {
-        $envelope = $summary->envelope;
+        $envelope = $summary->envelope ?? Envelope::empty();
         $refs = MessageId::all($envelope->references ?? '');
 
         if ($refs === [] && !$fromOverview) {

@@ -9,6 +9,7 @@ use ImapPolyfill\Connection\Imap\SocketTransport;
 use ImapPolyfill\Mailbox\MailboxSpec;
 use ImapPolyfill\Message\BodyPart;
 use ImapPolyfill\Message\Envelope;
+use ImapPolyfill\Message\InternalDate;
 use ImapPolyfill\Message\MailDate;
 use ImapPolyfill\Message\MessageSummary;
 use ImapPolyfill\Message\SearchKey;
@@ -16,6 +17,7 @@ use ImapPolyfill\Message\SearchProgram;
 use ImapPolyfill\Message\SortCriterion;
 use ImapPolyfill\Message\SortKeys;
 use ImapPolyfill\Support\CommandArgument;
+use ImapPolyfill\Support\ErrorStack;
 use ImapPolyfill\Support\Timeouts;
 
 /**
@@ -341,30 +343,56 @@ final class Protocol implements ConnectionBackend
             return new UidTable($uids);
         }
 
-        $unknown = $messages->unknownUids();
-
-        // An empty folder has no uids, and asking it for the ones it has is
-        // itself an error on some servers ("1:*" over nothing).
-        if ($unknown !== []) {
-            $first = $unknown[0];
-            $last = end($unknown);
-            $asked = static fn (int $msgno): bool => $msgno >= $first && $msgno <= $last;
-
-            foreach ($this->fetchSet($first.':'.$last, ['UID'], UidMode::Msgno, $asked) as $msgno => $uid) {
-                $messages->learnUid($msgno, (int) $uid);
-            }
-
-            if ($messages->unknownUids() !== []) {
-                throw new \RuntimeException('FETCH UID left message '.$messages->unknownUids()[0].' without a uid');
-            }
+        try {
+            $this->learnUids();
+        } catch (\RuntimeException $e) {
+            ErrorStack::push($e->getMessage());
         }
 
         return $messages->uidTable();
     }
 
+    /**
+     * Asks for the uids not yet known. The answer may bring an EXISTS with
+     * it, for messages it was not asked about: those are asked for in turn.
+     */
+    private function learnUids(): void
+    {
+        $messages = $this->connection->messages();
+        $last = 0;
+
+        // An empty folder has no uids, and asking it for the ones it has is
+        // itself an error on some servers ("1:*" over nothing).
+        while (($unknown = array_filter($messages->unknownUids(), static fn (int $msgno): bool => $msgno > $last)) !== []) {
+            $last = end($unknown);
+
+            $this->fetchUids(reset($unknown).':'.$last);
+        }
+    }
+
     public function holdsUid(int $uid): bool
     {
-        return $this->connection->messages()->hasLearnedUid($uid) || $this->uidTable()->holds($uid);
+        $messages = $this->connection->messages();
+        $failure = null;
+
+        if (!$messages->hasLearnedUid($uid)) {
+            try {
+                $this->learnUids();
+            } catch (\RuntimeException $e) {
+                $failure = $e;
+            }
+        }
+
+        $held = $messages->uidTable()->holds($uid);
+
+        return $held || $failure === null ? $held : throw $failure;
+    }
+
+    /** readFetch() learns the uids: those a failure cut off do not take the others with them. */
+    private function fetchUids(string $set): void
+    {
+        $this->readFetch($set, ['UID'], UidMode::Msgno, static function (): void {
+        });
     }
 
     public function uids(array $msgnos): array
@@ -373,15 +401,16 @@ final class Protocol implements ConnectionBackend
         $unknown = array_values(array_filter($msgnos, static fn (int $msgno): bool => $messages->uid($msgno) === null));
 
         if ($unknown !== []) {
-            foreach ($this->fetchMessages($unknown, ['UID'], UidMode::Msgno) as $msgno => $uid) {
-                $messages->learnUid($msgno, (int) $uid);
+            try {
+                array_map($this->fetchUids(...), self::sequenceSets($unknown));
+            } catch (\RuntimeException $e) {
+                ErrorStack::push($e->getMessage());
             }
         }
 
         $uids = [];
         foreach ($msgnos as $msgno) {
-            $uids[$msgno] = $messages->uid($msgno)
-                ?? throw new \RuntimeException("FETCH UID left message {$msgno} without a uid");
+            $uids[$msgno] = $messages->uid($msgno) ?? 0;
         }
 
         return $uids;
@@ -432,16 +461,6 @@ final class Protocol implements ConnectionBackend
     public function noop(): void
     {
         $this->connection->sendAndCollect('NOOP');
-    }
-
-    /**
-     * c-client's imap_check() sends CHECK, and the untagged EXISTS/RECENT it
-     * comes back with are what imap_check() reports. It is the one place that
-     * has to reach the server: everything else reads the tracked counts.
-     */
-    public function check(): void
-    {
-        $this->connection->sendAndCollect('CHECK');
     }
 
     public function expunge(): void
@@ -528,20 +547,45 @@ final class Protocol implements ConnectionBackend
      */
     public function eachSummary(array $ids, UidMode $uidMode, \Closure $each): void
     {
-        $this->fetchMessages(
+        $messages = $this->connection->messages();
+        $handOn = static function (int $id, array $message) use ($each, $uidMode, $messages): void {
+            $each($id, new MessageSummary(
+                (int) ($message['UID'] ?? ($uidMode === UidMode::Uid ? $id : $messages->uid($id)) ?? 0),
+                self::flagList($message['FLAGS'] ?? []),
+                (string) ($message['INTERNALDATE'] ?? InternalDate::UNREAD),
+                (int) ($message['RFC822.SIZE'] ?? 0),
+                array_key_exists('ENVELOPE', $message)
+                    ? self::envelope($message['ENVELOPE'], (string) ($message['BODY[HEADER.FIELDS (REFERENCES)]'] ?? ''))
+                    : null,
+            ));
+        };
+
+        $unread = $this->fetchEach(
             $ids,
             ['UID', 'ENVELOPE', 'BODY.PEEK[HEADER.FIELDS (REFERENCES)]', 'INTERNALDATE', 'RFC822.SIZE', 'FLAGS'],
             $uidMode,
-            static function (int $id, mixed $message) use ($each): void {
-                $each($id, new MessageSummary(
-                    (int) $message['UID'],
-                    self::flagList($message['FLAGS']),
-                    (string) $message['INTERNALDATE'],
-                    (int) $message['RFC822.SIZE'],
-                    self::envelope($message['ENVELOPE'], (string) $message['BODY[HEADER.FIELDS (REFERENCES)]']),
-                ));
+            $handOn,
+        );
+
+        foreach ($unread as $id) {
+            $handOn($id, []);
+        }
+    }
+
+    public function flagsAndSizes(array $msgnos): array
+    {
+        $read = array_fill_keys($msgnos, ['flags' => [], 'size' => 0]);
+
+        $this->fetchEach(
+            $msgnos,
+            ['FLAGS', 'RFC822.SIZE'],
+            UidMode::Msgno,
+            static function (int $msgno, array $message) use (&$read): void {
+                $read[$msgno] = ['flags' => self::flagList($message['FLAGS'] ?? []), 'size' => (int) ($message['RFC822.SIZE'] ?? 0)];
             },
         );
+
+        return $read;
     }
 
     /**
@@ -569,15 +613,14 @@ final class Protocol implements ConnectionBackend
 
         if ($missing !== []) {
             $fast = ['UID', 'INTERNALDATE', 'RFC822.SIZE'];
-            $this->fetchMessages(
+            $this->fetchEach(
                 $missing,
                 $criterion->needsEnvelope() ? [...$fast, 'ENVELOPE'] : $fast,
                 UidMode::Msgno,
-                static function (int $msgno, mixed $message) use ($messages): void {
-                    $internalDate = (string) $message['INTERNALDATE'];
-                    $size = (int) $message['RFC822.SIZE'];
+                static function (int $msgno, array $message) use ($messages): void {
+                    $internalDate = (string) ($message['INTERNALDATE'] ?? InternalDate::UNREAD);
+                    $size = (int) ($message['RFC822.SIZE'] ?? 0);
 
-                    $messages->learnUid($msgno, (int) $message['UID']);
                     $messages->learnSortKeys($msgno, array_key_exists('ENVELOPE', $message)
                         ? SortKeys::withEnvelope(self::envelope($message['ENVELOPE'], ''), $internalDate, $size)
                         : SortKeys::fast($internalDate, $size));
@@ -667,7 +710,19 @@ final class Protocol implements ConnectionBackend
         ]);
     }
 
+    /** A server that does not answer CAPABILITY has none, as in imap_capability(). */
     public function hasCapability(string $capability): bool
+    {
+        try {
+            return $this->isAdvertised($capability);
+        } catch (\RuntimeException $e) {
+            ErrorStack::push($e->getMessage());
+
+            return false;
+        }
+    }
+
+    private function isAdvertised(string $capability): bool
     {
         return in_array($capability, $this->connection->capabilities(), true);
     }
@@ -708,7 +763,7 @@ final class Protocol implements ConnectionBackend
      */
     private function ensureAclCapability(): void
     {
-        if (!$this->hasCapability('ACL')) {
+        if (!$this->isAdvertised('ACL')) {
             throw new \RuntimeException('ACL not available on this IMAP server');
         }
     }
@@ -719,7 +774,7 @@ final class Protocol implements ConnectionBackend
      */
     private function ensureQuotaCapability(): void
     {
-        if (!$this->hasCapability('QUOTA')) {
+        if (!$this->isAdvertised('QUOTA')) {
             throw new \RuntimeException('Quota not available on this IMAP server');
         }
     }
@@ -736,16 +791,83 @@ final class Protocol implements ConnectionBackend
      *
      * @return array<int, mixed>
      */
-    private function fetchMessages(array $ids, array $items, UidMode $uidMode, ?\Closure $each = null): array
+    private function fetchMessages(array $ids, array $items, UidMode $uidMode): array
     {
         $named = array_flip($ids);
         $byId = [];
 
         foreach (self::sequenceSets($ids) as $set) {
-            $byId += $this->fetchSet($set, $items, $uidMode, static fn (int $id): bool => isset($named[$id]), $each);
+            $byId += $this->fetchSet($set, $items, $uidMode, static fn (int $id): bool => isset($named[$id]));
         }
 
         return $byId;
+    }
+
+    /**
+     * fetchMessages() where a message that cannot be had is no failure of the
+     * others: each one goes to $each with the items that arrived, as soon as
+     * it has them all and otherwise at the end, and what went wrong to the
+     * error stack. A server may refuse a whole set for one
+     * message of it, so those a refusal left out are asked for again one by
+     * one, as c-client does.
+     *
+     * @param list<int> $ids
+     * @param list<string> $items
+     * @param \Closure(int, array<string, mixed>): void $each
+     *
+     * @return list<int> the messages nothing arrived for
+     */
+    private function fetchEach(array $ids, array $items, UidMode $uidMode, \Closure $each): array
+    {
+        $wanted = self::answerNames($items);
+        $missing = array_fill_keys($ids, true);
+        $partial = [];
+        $handOn = static function (int $id, array $message) use ($each, &$missing): void {
+            unset($missing[$id]);
+            $each($id, $message);
+        };
+
+        $file = static function (int $id, array $pairs) use ($wanted, $handOn, &$missing, &$partial): void {
+            if (!isset($missing[$id])) {
+                return;
+            }
+
+            $message = array_merge($partial[$id] ?? [], $pairs);
+
+            if (array_diff($wanted, array_keys($message)) === []) {
+                unset($partial[$id]);
+                $handOn($id, $message);
+            } else {
+                $partial[$id] = $message;
+            }
+        };
+        $refused = false;
+        $fetch = function (string $set) use ($items, $uidMode, $file, &$refused): void {
+            try {
+                $this->readFetch($set, $items, $uidMode, $file);
+            } catch (CommandFailedException $e) {
+                ErrorStack::push($e->getMessage());
+                $refused = true;
+            }
+        };
+
+        try {
+            array_map($fetch, self::sequenceSets($ids));
+
+            if ($refused && count($ids) > 1) {
+                array_map($fetch, array_map(strval(...), array_keys($missing)));
+            }
+        } catch (ConnectionClosedException $e) {
+            ErrorStack::push($e->getMessage());
+        }
+
+        // Not before the last command: a response may name a message that is
+        // yet to be asked for, with a flag another session changed.
+        foreach ($partial as $id => $message) {
+            $handOn($id, $message);
+        }
+
+        return array_keys($missing);
     }
 
     /**
@@ -810,28 +932,45 @@ final class Protocol implements ConnectionBackend
      * breaking its contract, not a value to make up: the wrappers report it
      * as they report any other failed command.
      *
-     * With $each, a message goes to it as soon as everything asked for has
-     * arrived, and is not kept: what comes for it afterwards is passed over
-     * rather than added up. That is for answers too big to hold whole.
-     *
      * @param string[] $items
      * @param \Closure(int): bool $asked whether the set sent names this id
-     * @param (\Closure(int, mixed): void)|null $each
      *
-     * @return array<int, mixed> nothing for a message $each was handed
+     * @return array<int, mixed>
      */
-    private function fetchSet(string $set, array $items, UidMode $uidMode, \Closure $asked, ?\Closure $each = null): array
+    private function fetchSet(string $set, array $items, UidMode $uidMode, \Closure $asked): array
     {
-        // BODY.PEEK[...] is a request-only spelling; the server answers with
-        // the plain BODY[...] name.
-        $wanted = array_map(static fn (string $item): string => str_replace('.PEEK[', '[', self::itemName($item)), $items);
-
         $byId = [];
-        $handed = [];
+        $this->readFetch($set, $items, $uidMode, static function (int $id, array $pairs) use ($asked, &$byId): void {
+            if ($asked($id)) {
+                $byId[$id] = array_merge($byId[$id] ?? [], $pairs);
+            }
+        });
+
+        $wanted = self::answerNames($items);
+        $result = [];
+        foreach ($byId as $id => $pairs) {
+            $result[$id] = $this->fetched($id, $pairs, $wanted);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Sends the FETCH, and hands $each every FETCH response as it is read,
+     * whichever message it names. A uid it carries is learned, asked for or
+     * not, as imap_parse_unsolicited() files it.
+     *
+     * @param string[] $items
+     * @param \Closure(int, array<string, mixed>): void $each
+     */
+    private function readFetch(string $set, array $items, UidMode $uidMode, \Closure $each): void
+    {
+        $messages = $this->connection->messages();
+
         $this->connection->sendAndEach(
             $uidMode === UidMode::Uid ? 'UID FETCH' : 'FETCH',
             [$set, '('.implode(' ', $items).')'],
-            function (Response $response) use ($uidMode, $asked, $each, $wanted, &$byId, &$handed): void {
+            static function (Response $response) use ($uidMode, $each, $messages): void {
                 if ($response->keyword !== 'FETCH') {
                     return;
                 }
@@ -843,32 +982,34 @@ final class Protocol implements ConnectionBackend
 
                 $pairs = self::pairs($data);
 
+                if (isset($pairs['UID'])) {
+                    $messages->learnUid((int) $response->number, (int) $pairs['UID']);
+                }
+
                 // An unsolicited FETCH carries no UID even during a UID FETCH,
                 // which leaves it naming no message this command is about.
                 $id = $uidMode === UidMode::Uid
                     ? (isset($pairs['UID']) ? (int) $pairs['UID'] : null)
                     : $response->number;
 
-                if ($id === null || !$asked($id) || isset($handed[$id])) {
-                    return;
-                }
-
-                $byId[$id] = array_merge($byId[$id] ?? [], $pairs);
-
-                if ($each !== null && array_diff($wanted, array_keys($byId[$id])) === []) {
-                    $each($id, $this->fetched($id, $byId[$id], $wanted));
-                    unset($byId[$id]);
-                    $handed[$id] = true;
+                if ($id !== null) {
+                    $each($id, $pairs);
                 }
             },
         );
+    }
 
-        $result = [];
-        foreach ($byId as $id => $pairs) {
-            $result[$id] = $this->fetched($id, $pairs, $wanted);
-        }
-
-        return $result;
+    /**
+     * BODY.PEEK[...] is a request-only spelling; the server answers with the
+     * plain BODY[...] name.
+     *
+     * @param string[] $items
+     *
+     * @return list<string>
+     */
+    private static function answerNames(array $items): array
+    {
+        return array_map(static fn (string $item): string => str_replace('.PEEK[', '[', self::itemName($item)), array_values($items));
     }
 
     /**

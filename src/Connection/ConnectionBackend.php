@@ -73,9 +73,14 @@ interface ConnectionBackend
 
     /**
      * Each message's summary, in one request, handed to $each with its id
-     * as it is read; a message the server did not answer for is never
-     * handed. Not collected, so what a folder's envelopes weigh is only
-     * ever held by a caller that keeps them.
+     * as it is read. Not collected, so what a folder's envelopes weigh is
+     * only ever held by a caller that keeps them.
+     *
+     * A message the server refused, or lost the connection before sending,
+     * is handed on as an empty one, after the others, and the reason is on
+     * the error stack: in c-client a failed FETCH leaves that message's
+     * cache entry empty and fails nothing else. Its uid is the one already
+     * known, 0 without: a caller that needs it reads uidTable() first.
      *
      * @param list<int> $ids
      * @param \Closure(int, MessageSummary): void $each
@@ -143,22 +148,36 @@ interface ConnectionBackend
     public function fetch(array $items, array $ids, ?int $to, UidMode $uidMode): array;
 
     /**
+     * The flags and size of these messages: none and 0 for one the server
+     * did not hand over, as in eachSummary().
+     *
+     * @param list<int> $msgnos
+     *
+     * @return array<int, array{flags: list<string>, size: int}> by message number
+     */
+    public function flagsAndSizes(array $msgnos): array;
+
+    /**
      * The selected folder's uids, which every question about a uid — which
      * message it names, whether the folder has it, what "*" stands for — is
-     * asked of.
+     * asked of. A uid the server did not tell is 0, the reason on the error
+     * stack.
      */
     public function uidTable(): UidTable;
 
     /**
      * c-client's mail_msgno() read as a yes or no: a uid the cache already
      * holds is answered without asking the server for the others.
+     *
+     * @throws \RuntimeException when the server did not tell the others
      */
     public function holdsUid(int $uid): bool;
 
     /**
      * c-client's mail_uid() over these messages: the uids the cache already
      * holds are read off it, and only the rest are fetched — unlike
-     * uidTable(), which needs every message of the folder.
+     * uidTable(), which needs every message of the folder. One the server
+     * did not tell is 0, as there.
      *
      * @param list<int> $msgnos
      *
@@ -184,13 +203,6 @@ interface ConnectionBackend
     public function copy(string $sequence, string $folder, UidMode $uidMode): void;
 
     public function noop(): void;
-
-    /**
-     * Asks the server to report the selected folder's state, the way
-     * c-client's CHECK does. Unlike the other reads this one must reach the
-     * server: imap_check() is a live query.
-     */
-    public function check(): void;
 
     /**
      * @param string[] $items

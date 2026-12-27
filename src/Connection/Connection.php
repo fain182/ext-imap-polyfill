@@ -296,16 +296,6 @@ final class Connection
         $this->halfOpen = false;
     }
 
-    public function check(): void
-    {
-        // Nothing is selected for the server to report on.
-        if ($this->halfOpen) {
-            return;
-        }
-
-        $this->backend->check();
-    }
-
     /**
      * Makes sure the current folder is the selected one before an operation,
      * the way every wrapper function needs. Uses EXAMINE instead of SELECT
@@ -390,9 +380,9 @@ final class Connection
      * go through stream->dtb.
      *
      * A method exists on this class instead only when it reads or writes
-     * this connection's own state — check() and selectOrExamine() say
-     * nothing to a half-open connection, selectOrExamineFolder() registers
-     * the keywords the SELECT reported. Anything that would just forward
+     * this connection's own state — selectOrExamine() says nothing to a
+     * half-open connection, selectOrExamineFolder() registers the keywords
+     * the SELECT reported. Anything that would just forward
      * to the driver unchanged belongs on the driver, where the callers can
      * see the one contract that governs it.
      */
