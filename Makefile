@@ -21,10 +21,11 @@ IS_MAIN_CHECKOUT := $(filter ext-imap-polyfill,$(CHECKOUT))
 INSTANCE ?= ext-imap-polyfill$(if $(IS_MAIN_CHECKOUT),,-$(CHECKOUT))
 PORT_OFFSET ?= $(if $(IS_MAIN_CHECKOUT),0,$(shell printf %s '$(CHECKOUT)' | cksum | awk '{ print ($$1 % 180 + 1) * 100 }'))
 
-## Greenmail's imap, pop3, imaps and pop3s, then Dovecot's imap and pop3.
+## Greenmail's imap, pop3, imaps and pop3s, then the imap and pop3 of
+## Dovecot, Cyrus and Courier.
 ## Shifted by a multiple of 100, two of them would collide across checkouts
 ## if they ended in the same two digits, so that is refused here.
-FIXTURE_BASE_PORTS := 13143 13110 13993 13995 13144 13111
+FIXTURE_BASE_PORTS := 13143 13110 13993 13995 13144 13111 13145 13112 13146 13113
 ifneq ($(shell printf '%s\n' $(FIXTURE_BASE_PORTS) | awk '{ print $$1 % 100 }' | sort | uniq -d),)
 $(error Two of FIXTURE_BASE_PORTS end in the same two digits, so a PORT_OFFSET can put one checkout's port on another's)
 endif
@@ -52,6 +53,10 @@ DOVECOT_IMAGE := $(call compose_image,dovecot/dovecot)
 DOVECOT_NAME := $(INSTANCE)-dovecot
 DOVECOT_PORT ?= $(word 5,$(FIXTURE_PORTS))
 DOVECOT_POP3_PORT ?= $(word 6,$(FIXTURE_PORTS))
+CYRUS_PORT ?= $(word 7,$(FIXTURE_PORTS))
+CYRUS_POP3_PORT ?= $(word 8,$(FIXTURE_PORTS))
+COURIER_PORT ?= $(word 9,$(FIXTURE_PORTS))
+COURIER_POP3_PORT ?= $(word 10,$(FIXTURE_PORTS))
 DOVECOT_SSL_DIR := $(CURDIR)/tests/fixtures/dovecot-ssl
 NETWORK_NAME := $(INSTANCE)-net
 PARITY_IMAGE := $(INSTANCE)-parity
@@ -82,7 +87,7 @@ CONFIG_LABEL := ext-imap-polyfill.config
 FILTER ?=
 PHPUNIT_FILTER := $(if $(FILTER),--filter '$(FILTER)')
 
-.PHONY: arch fuzz install install-lowest check lint test test-unit test-integration cross-check phpstan phpt greenmail-up greenmail-down dovecot-up dovecot-down fixtures-down parity parity-build realmail
+.PHONY: arch fuzz install install-lowest check lint test test-unit test-integration cross-check phpstan phpt greenmail-up greenmail-down dovecot-up dovecot-down fixtures-down parity parity-build realmail samples samples-mail samples-dovecot samples-cyrus samples-courier
 
 install:
 	composer install
@@ -291,7 +296,9 @@ fuzz: parity-build
 
 ## The same diff over a real account instead of a generated corpus, read
 ## only (see tests/realmail/README.md). REALMAIL_ACCOUNT names the INI file
-## with the credentials; each account gets its own run directory.
+## with the credentials; each account gets its own run directory. The
+## container is on the host's network so that an account on a local server
+## has the same address for both engines: it is part of what they answer.
 REALMAIL_ACCOUNT ?= .env.realmail
 REALMAIL_DIR := tests/realmail/run/$(notdir $(REALMAIL_ACCOUNT))
 
@@ -300,7 +307,41 @@ realmail: parity-build
 	@mkdir -p $(REALMAIL_DIR)
 	php tests/realmail/snapshot.php $(REALMAIL_ACCOUNT) > $(REALMAIL_DIR)/corpus
 	php tests/realmail/crawl.php $(REALMAIL_ACCOUNT) $(REALMAIL_DIR)/corpus > $(REALMAIL_DIR)/answers.polyfill
-	$(CONTAINER_RUNTIME) run --rm -v $(CURDIR):/app:Z $(PARITY_IMAGE) \
+	$(CONTAINER_RUNTIME) run --rm --network host -v $(CURDIR):/app:Z $(PARITY_IMAGE) \
 		sh -c 'php -m | grep -q imap && php tests/realmail/crawl.php $(REALMAIL_ACCOUNT) $(REALMAIL_DIR)/corpus' \
 		> $(REALMAIL_DIR)/answers.real
 	php tests/fuzz/compare.php $(REALMAIL_DIR)/corpus $(REALMAIL_DIR)/answers.polyfill $(REALMAIL_DIR)/answers.real
+
+## The realmail questions about the sample mail of other mail libraries, on
+## three servers (see CONTRIBUTING.md). Cyrus and Courier run in containers
+## that go away when they stop; Dovecot is the fixture, with a user nobody
+## has used yet.
+SERVERS ?= dovecot cyrus courier
+CYRUS_IMAGE := ghcr.io/cyrusimap/cyrus-docker-test-server@sha256:41454bbd1501a1400f318b03d80cd49269ebf706b607182817d1677c1a923325
+COURIER_IMAGE := $(INSTANCE)-courier
+RUN_SAMPLES := MAKE='$(MAKE)' tests/samples/run.sh
+
+samples:
+	@$(MAKE) --no-print-directory --keep-going $(addprefix samples-,$(SERVERS))
+
+samples-mail:
+	tests/samples/fetch.sh tests/samples/run/mail
+
+samples-dovecot: install samples-mail dovecot-up
+	$(RUN_SAMPLES) dovecot $(DOVECOT_PORT) $(DOVECOT_POP3_PORT) samples$$(date +%s%N)
+
+## $(1) is the server, $(2) its image, $(3) and $(4) its IMAP and POP3 ports
+## on the host, $(5) and $(6) the ones it listens on, $(7) the user.
+define run_samples_in_container
+	@$(CONTAINER_RUNTIME) stop -t 0 $(INSTANCE)-$(1) >/dev/null 2>&1 || true
+	$(CONTAINER_RUNTIME) run -d --rm --name $(INSTANCE)-$(1) -p $(3):$(5) -p $(4):$(6) $(2)
+	@status=0; $(RUN_SAMPLES) $(1) $(3) $(4) $(7) || status=1; \
+		$(CONTAINER_RUNTIME) stop -t 0 $(INSTANCE)-$(1) >/dev/null; exit $$status
+endef
+
+samples-cyrus: install samples-mail
+	$(call run_samples_in_container,cyrus,$(CYRUS_IMAGE),$(CYRUS_PORT),$(CYRUS_POP3_PORT),8143,8110,user1)
+
+samples-courier: install samples-mail
+	$(CONTAINER_RUNTIME) build -t $(COURIER_IMAGE) tests/samples/courier
+	$(call run_samples_in_container,courier,$(COURIER_IMAGE),$(COURIER_PORT),$(COURIER_POP3_PORT),143,110,samples)
