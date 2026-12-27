@@ -82,7 +82,7 @@ CONFIG_LABEL := ext-imap-polyfill.config
 FILTER ?=
 PHPUNIT_FILTER := $(if $(FILTER),--filter '$(FILTER)')
 
-.PHONY: arch fuzz install install-lowest check lint test test-unit test-integration cross-check phpstan phpt greenmail-up greenmail-down dovecot-up dovecot-down fixtures-down parity parity-build realmail
+.PHONY: arch fuzz install install-lowest check lint test test-unit test-integration cross-check phpstan phpt greenmail-up greenmail-down dovecot-up dovecot-down fixtures-down parity parity-build realmail thirdparty
 
 install:
 	composer install
@@ -267,6 +267,19 @@ parity: parity-build greenmail-up dovecot-up
 		-v $(PARITY_VENDOR_VOLUME):/app/vendor \
 		$(PARITY_IMAGE) \
 		sh -c 'composer install && php -m | grep -q imap && vendor/bin/phpunit --testsuite integration $${FILTER:+--filter "$$FILTER"}'
+
+## The test suites of libraries written for ext-imap, run against this
+## checkout (see CONTRIBUTING.md).
+LIBRARIES ?= ddeboer webklex barbushin
+THIRDPARTY_IMAGE := $(INSTANCE)-thirdparty
+
+thirdparty:
+	$(CONTAINER_RUNTIME) build -t $(THIRDPARTY_IMAGE) tests/thirdparty
+	@status=0; for library in $(LIBRARIES); do \
+		echo "== $$library"; \
+		$(CONTAINER_RUNTIME) run --rm -v $(CURDIR):/polyfill:ro,Z $(THIRDPARTY_IMAGE) \
+			/polyfill/tests/thirdparty/run.sh $$library || status=1; \
+	done; exit $$status
 
 ## Differential fuzzing of the connectionless functions: the same mutated
 ## corpus through this package and through the genuine extension in the
