@@ -75,7 +75,7 @@ while (($line = fgets($handle)) !== false) {
     $item = json_decode(hex2bin($line), true, flags: JSON_THROW_ON_ERROR);
 
     if (isset($item['folder']) && $item['folder'] !== $selected) {
-        imap_reopen($connection, $account['server'].$item['folder'], OP_READONLY);
+        imap_reopen($connection, $account['server'].$item['folder'], realmailMode($account));
         imap_errors();
         $selected = $item['folder'];
     }
@@ -91,10 +91,16 @@ while (($line = fgets($handle)) !== false) {
         case 'folder':
             [$min, $max] = [$item['min'], $item['max']];
             $mailbox = $account['server'].$item['folder'];
-            answer($index, 'status', static function () use ($connection, $mailbox): mixed {
+            answer($index, 'status', static function () use ($connection, $mailbox, $account): mixed {
                 $status = imap_status($connection, $mailbox, SA_UIDVALIDITY);
 
-                return $status === false ? false : ['flags' => $status->flags, 'uidvalidity' => $status->uidvalidity];
+                // POP3 has no UIDVALIDITY: c-client answers the time it
+                // opened the session.
+                if ($status !== false && isPop3($account)) {
+                    unset($status->uidvalidity);
+                }
+
+                return $status;
             });
 
             foreach ($searches as $criteria) {
