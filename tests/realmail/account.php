@@ -42,15 +42,32 @@ function realmailAccount(string $path): array
 }
 
 /**
- * Every open is OP_READONLY, so the server is sent EXAMINE and refuses any
- * flag change: the crawl never calls a writing function, and this is what
- * would stop one if it did.
+ * @param array{server: string} $account
+ */
+function isPop3(array $account): bool
+{
+    return str_contains($account['server'], '/pop3');
+}
+
+/**
+ * Every IMAP open is OP_READONLY, so the server is sent EXAMINE and refuses
+ * any flag change: the crawl never calls a writing function, and this is what
+ * would stop one if it did. POP3 has no such mode: c-client refuses to open
+ * it read only.
  *
+ * @param array{server: string} $account
+ */
+function realmailMode(array $account): int
+{
+    return isPop3($account) ? 0 : OP_READONLY;
+}
+
+/**
  * @param array{server: string, user: string, password: string} $account
  */
 function realmailOpen(array $account, string $folder): \IMAP\Connection
 {
-    $connection = imap_open($account['server'].$folder, $account['user'], $account['password'], OP_READONLY, 1);
+    $connection = imap_open($account['server'].$folder, $account['user'], $account['password'], realmailMode($account), 1);
 
     if ($connection === false) {
         fwrite(STDERR, 'Cannot open '.$account['server'].$folder.': '.implode(' / ', imap_errors() ?: [])."\n");

@@ -79,6 +79,17 @@ Runs the test suites of ddeboer/imap, Webklex/php-imap and barbushin/php-imap ag
 
 A failing test is a finding, unless `tests/thirdparty/<library>.excluded` names it with a reason: it fails with ext-imap too, or for a divergence listed in the README. A name there that stops failing turns the run red as well. A bug found this way becomes a small test in the suites that run on every push.
 
+## Comparing sample mail on three servers
+
+```bash
+make samples
+make samples SERVERS=courier
+```
+
+Loads the sample mail of six other mail libraries into Dovecot, Cyrus and Courier, reads it with this package and with ext-imap over IMAP and POP3, and compares the answers. CI runs it once a week, and by hand before a release: `gh workflow run weekly.yml`. The libraries are pinned to a commit in `tests/samples/fetch.sh`.
+
+The questions are those of `make realmail` (`tests/realmail/crawl.php`). `tests/fuzz/compare.php` sets aside the known differences, and `tests/samples/seed.php` leaves out the mail that a server answers differently each time; anything else is a finding. A bug found this way becomes a small test in the suites that run on every push. The answers stay in `tests/samples/run/`.
+
 ## Auditing against a second server
 
 ```bash

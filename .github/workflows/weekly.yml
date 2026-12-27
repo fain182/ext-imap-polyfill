@@ -47,3 +47,22 @@ jobs:
 
       - name: Third-party suites
         run: make thirdparty
+
+  samples:
+    name: "Sample mail on Dovecot, Cyrus and Courier vs real ext-imap"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: ':imap, intl'
+          coverage: none
+
+      - name: Composer install
+        run: make install
+
+      - name: Compare
+        run: make samples

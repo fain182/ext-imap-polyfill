@@ -32,6 +32,7 @@ $corpus = array_map(hex2bin(...), file($corpusPath, FILE_IGNORE_NEW_LINES | FILE
  * where this package returns the text as the charset wrote it. Normalizing
  * the polyfill's side is how the fuzzer tells that difference from a real
  * one, rather than drowning in it. See the imap_utf8 row of the README.
+ * Its tables also take compatibility characters apart ("№" to "No").
  */
 function isTheDocumentedDecomposition(string $label, string $polyfill, string $real): bool
 {
@@ -68,7 +69,7 @@ function decompose(string $text): string
             .'|\xF0[\x90-\xBF][\x80-\xBF]{2}|[\xF1-\xF3][\x80-\xBF]{3}'
             .'|\xF4[\x80-\x8F][\x80-\xBF]{2})+/',
         static function (array $match): string {
-            $normalized = \Normalizer::normalize($match[0], \Normalizer::FORM_D);
+            $normalized = \Normalizer::normalize($match[0], \Normalizer::FORM_KD);
 
             return is_string($normalized) ? $normalized : $match[0];
         },
@@ -83,7 +84,8 @@ function decompose(string $text): string
  * address there (PHILOSOPHY.md says why it is not ported). The crawl asks
  * the two in that order. Set aside where the extension's list is the
  * polyfill's first address, its address string the start of the
- * polyfill's, and nothing else in the answer differs.
+ * polyfill's, and nothing else in the answer differs. Where the first
+ * address opens a group, the extension's string ends in the group's "name: ".
  */
 function isTheDocumentedEnvelopeCut(string $label, string $polyfill, string $real): bool
 {
@@ -102,7 +104,8 @@ function isTheDocumentedEnvelopeCut(string $label, string $polyfill, string $rea
         }
 
         $cutList = str_starts_with($polyfillList, substr($realList, 0, -1).',') && str_ends_with($realList, ']');
-        $cutAddress = str_starts_with(hexText($polyfillAddress), hexText($realAddress).', ');
+        $realText = hexText($realAddress);
+        $cutAddress = str_starts_with(hexText($polyfillAddress), str_ends_with($realText, ': ') ? $realText : $realText.', ');
 
         if ($cutList && $cutAddress) {
             $polyfill = str_replace(
@@ -114,6 +117,51 @@ function isTheDocumentedEnvelopeCut(string $label, string $polyfill, string $rea
     }
 
     return $polyfill === $real;
+}
+
+/**
+ * The extension's answer without what this package leaves out on purpose:
+ *
+ * - the Usenet headers, which are out of scope (PHILOSOPHY.md);
+ * - the codes c-client gives to a type or an encoding it does not know, past
+ *   the end of its table, and the message it logs the first time a process
+ *   meets one (see Message\\BodyPart).
+ */
+function withoutTheUnported(string $label, string $real): string
+{
+    if ($label === 'headerinfo' || $label === 'parse_headers') {
+        foreach (['newsgroups', 'followup_to'] as $header) {
+            $real = preg_replace('/'.keyed($header, 'hex:[0-9a-f]*').',?/', '', $real);
+        }
+    }
+
+    if ($label === 'fetchstructure' || $label === 'bodystruct') {
+        $real = preg_replace('/'.keyed('type', 'int:').'(9|1\d)\b/', keyed('type', 'int:8'), $real);
+        $real = preg_replace('/'.keyed('encoding', 'int:').'([6-9]|10)\b/', keyed('encoding', 'int:5'), $real);
+    }
+
+    return withoutUnknownNames($real);
+}
+
+/**
+ * The answer's error stack without the messages about names c-client does
+ * not know, and numbered again as if they had never been there.
+ */
+function withoutUnknownNames(string $answer): string
+{
+    return preg_replace_callback(
+        '/(?<=\terrors=\[)[^\]]+/',
+        static function (array $stack): string {
+            preg_match_all('/=>(hex:[0-9a-f]*)/', $stack[0], $messages);
+            $kept = array_values(array_filter(
+                $messages[1],
+                static fn (string $message): bool => !preg_match('/^(Unknown MIME|MIME (type|encoding) table overflow)/', hexText($message)),
+            ));
+
+            return implode(',', array_map(static fn (int $position, string $message): string => $position.'=>'.$message, array_keys($kept), $kept));
+        },
+        $answer,
+    );
 }
 
 function keyed(string $key, string $value): string
@@ -235,10 +283,11 @@ while (($left = fgets($polyfill)) !== false) {
     }
 
     [$index, $label, $polyfillAnswer] = explode("\t", rtrim($left, "\n"), 3);
+    $right = withoutTheUnported($label, $right);
     [, , $realAnswer] = explode("\t", rtrim($right, "\n"), 3);
     $index = (int) $index;
 
-    if (isTheDocumentedDecomposition($label, $left, $right) || isTheDocumentedEnvelopeCut($label, $left, $right)) {
+    if ($left === $right || isTheDocumentedDecomposition($label, $left, $right) || isTheDocumentedEnvelopeCut($label, $left, $right)) {
         $known++;
 
         continue;

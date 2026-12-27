@@ -76,9 +76,10 @@ $connection = realmailOpen($account, $account['folders'][0]);
 emit(['kind' => 'server']);
 
 $seenHeaders = [];
+$messages = 0;
 
 foreach ($account['folders'] as $folder) {
-    imap_reopen($connection, $account['server'].$folder, OP_READONLY);
+    imap_reopen($connection, $account['server'].$folder, realmailMode($account));
     $count = imap_num_msg($connection);
     $first = max(1, $count - $account['limit'] + 1);
 
@@ -110,9 +111,17 @@ foreach ($account['folders'] as $folder) {
         }
     }
 
+    $messages += count($uids);
     fwrite(STDERR, sprintf("%s: %d messages\n", $folder, count($uids)));
 }
 
 imap_close($connection);
 imap_errors();
 imap_alerts();
+
+// With no message to ask about, the two engines would agree on nothing.
+if ($messages === 0) {
+    fwrite(STDERR, "No message in any folder.\n");
+
+    exit(1);
+}
