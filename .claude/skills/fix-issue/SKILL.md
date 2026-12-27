@@ -14,9 +14,10 @@ The maintainer follows the work on GitHub, not in this conversation: whatever th
 
 ## 1. Check the build on main
 
-With or without a number, start from the last run on `main`, waiting for it if it is still going. If it is green, go on to step 2.
+With or without a number, start from the last run on `main`. If it is green, or still going, go on to step 2: do not wait for it.
 
 ```bash
+date +%s  # start of the run, for the final report
 gh run list --workflow tests.yml --branch main --event push --limit 1 --json databaseId,status,conclusion,url
 gh pr list --state open --json number,title,url,body --jq '.[] | select(.body | startswith("Repairs the build on main")) | del(.body)'
 ```
@@ -181,4 +182,6 @@ Put problems with the same cause in one issue. Say what happens, the evidence, a
 
 ## Final report
 
-One or two lines with links to the pull request, the question or the issues opened. Nothing that is only written here.
+One or two lines with links to the pull request, the question or the issues opened. Nothing about the work that is only written here.
+
+Then how long the run took, from the `date +%s` of step 1, and, only if there is something concrete, a few notes on how it went and what this skill could do differently. Propose the changes, do not make them.
