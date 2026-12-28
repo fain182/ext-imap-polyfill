@@ -158,7 +158,7 @@ $answerPop3 = static function (string $line) use ($client, $messages, &$refusing
     }
 
     fwrite($client, match ($command) {
-        'CAPA' => "+OK\r\nUSER\r\nTOP\r\n.\r\n",
+        'CAPA' => "+OK\r\nUSER\r\nTOP\r\nPIPELINING\r\n.\r\n",
         'STAT' => '+OK '.count($messages).' '.strlen(implode('', $messages))."\r\n",
         'LIST' => "+OK\r\n{$sizes}.\r\n",
         'TOP' => "+OK\r\n".explode("\r\n\r\n", $messages[$words[1] - 1], 2)[0]."\r\n\r\n.\r\n",

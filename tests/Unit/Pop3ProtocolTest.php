@@ -3,7 +3,9 @@
 namespace ImapPolyfill\Tests\Unit;
 
 use ImapPolyfill\Connection\CommandFailedException;
+use ImapPolyfill\Connection\ConnectionClosedException;
 use ImapPolyfill\Connection\Pop3\Pop3Protocol;
+use ImapPolyfill\Tests\CapturesWarnings;
 use ImapPolyfill\Tests\Support\StartTlsServer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -15,6 +17,8 @@ use PHPUnit\Framework\TestCase;
  */
 class Pop3ProtocolTest extends TestCase
 {
+    use CapturesWarnings;
+
     /** @var resource */
     private $server;
 
@@ -194,5 +198,35 @@ class Pop3ProtocolTest extends TestCase
         $this->expectException(CommandFailedException::class);
         $this->expectExceptionMessage('from the server');
         $protocol->login('alice', 's3cret');
+    }
+
+    /**
+     * @return iterable<string, array{string, \Closure(Pop3Protocol): mixed}>
+     */
+    public static function resetReads(): iterable
+    {
+        yield 'a status line' => ['', static fn (Pop3Protocol $protocol) => $protocol->noop()];
+        yield 'message data' => ["+OK\r\nfirst line\r\n", static fn (Pop3Protocol $protocol) => $protocol->retr(1)];
+    }
+
+    /**
+     * Over TLS PHP warns about a reset that it keeps quiet about in the clear.
+     *
+     * @param \Closure(Pop3Protocol): mixed $read
+     */
+    #[DataProvider('resetReads')]
+    public function test_a_tls_connection_reset_during_a_read_raises_no_warning(string $answer, \Closure $read): void
+    {
+        $server = new StartTlsServer("+OK ready\r\n+OK\r\nSTLS\r\n.\r\n+OK Begin TLS\r\n", $answer, "CAPA\r\nSTLS\r\n", true);
+        $protocol = Pop3Protocol::dial('127.0.0.1', $server->port, 'starttls', false, false, 5.0);
+
+        [, $warnings] = $this->capturingWarnings(static function () use ($protocol, $read): void {
+            try {
+                $read($protocol);
+            } catch (ConnectionClosedException) {
+            }
+        });
+
+        $this->assertSame([], $warnings);
     }
 }

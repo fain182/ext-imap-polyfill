@@ -3,7 +3,7 @@
 // The server side of tests/Support/StartTlsServer: prints the port it
 // listens on, sends argv[1] in the clear, waits for the client to have said
 // argv[3], takes the TLS handshake, sends argv[2] encrypted, and stays until
-// the client hangs up.
+// the client hangs up, or with argv[4] set until it says anything more.
 
 $key = openssl_pkey_new(['private_key_bits' => 2048]);
 $certificate = openssl_csr_sign(openssl_csr_new(['commonName' => 'localhost'], $key), null, $key, 1);
@@ -36,6 +36,16 @@ for ($heard = ''; strlen($heard) < strlen($argv[3]);) {
 stream_socket_enable_crypto($client, true, STREAM_CRYPTO_METHOD_TLS_SERVER);
 unlink($pem);
 fwrite($client, $argv[2]);
+
+if ($argv[4] !== '') {
+    $readable = [$client];
+    $write = $except = null;
+    stream_select($readable, $write, $except, null);
+
+    // Killed, so that no TLS goodbye goes out, and with the command unread,
+    // which makes the kernel reset the connection rather than end it.
+    exec('kill -9 '.getmypid());
+}
 
 while (!feof($client)) {
     fread($client, 8192);

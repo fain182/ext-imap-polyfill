@@ -19,11 +19,13 @@ final class StartTlsServer
     /**
      * @param string $commands what the client says before the handshake,
      *                         which the server has to take off the wire
+     * @param bool $resets whether what the client says after the handshake
+     *                     gets the connection reset
      */
-    public function __construct(string $cleartext, string $encrypted, string $commands = '')
+    public function __construct(string $cleartext, string $encrypted, string $commands = '', bool $resets = false)
     {
         $process = proc_open(
-            [PHP_BINARY, __DIR__.'/../fixtures/starttls-server.php', $cleartext, $encrypted, $commands],
+            [PHP_BINARY, __DIR__.'/../fixtures/starttls-server.php', $cleartext, $encrypted, $commands, $resets ? 'reset' : ''],
             [1 => ['pipe', 'w']],
             $pipes,
         );
