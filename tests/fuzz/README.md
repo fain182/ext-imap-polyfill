@@ -65,7 +65,7 @@ One difference is set aside rather than reported: c-client canonicalises to
 decomposed UTF-8 (php_imap.c passes `U8T_DECOMPOSE`) where this package
 returns the text as its charset wrote it. It is in the README's divergences
 table, and it would otherwise be most of the report. `compare.php`
-normalizes this package's side before deciding, so a *different* difference
+decomposes both sides before deciding, so a *different* difference
 in the same answer still shows up.
 
 Everything else is reported, including differences in the error stack and in
