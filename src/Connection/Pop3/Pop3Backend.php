@@ -58,7 +58,7 @@ final class Pop3Backend implements ConnectionBackend
      */
     private readonly MessageCache $messages;
 
-    private readonly Pop3Messages $contents;
+    private readonly Pop3MessageContents $contents;
 
     /** pop3.c's uid_last: the session's highest server number, which an expunge does not lower. */
     private int $uidLast = 0;
@@ -73,7 +73,7 @@ final class Pop3Backend implements ConnectionBackend
         bool $loser,
     ) {
         $this->messages = new MessageCache();
-        $this->contents = new Pop3Messages($protocol, $loser);
+        $this->contents = new Pop3MessageContents($protocol, $loser);
     }
 
     public function driverName(): string
@@ -161,7 +161,7 @@ final class Pop3Backend implements ConnectionBackend
 
                 $this->messages->expunged($msgno);
 
-                $this->contents->forget($uid);
+                $this->contents->forgetText($uid);
             }
         }
     }
@@ -206,7 +206,7 @@ final class Pop3Backend implements ConnectionBackend
         $uid = $byUid ? $this->knownUid($messageNum) : $this->messages->uidTable()->uidOf($messageNum);
 
         try {
-            return $this->contents->structure($uid)->toBodyPart();
+            return $this->contents->readStructure($uid)->toBodyPart();
         } finally {
             $this->contents->logLoss();
         }
@@ -220,7 +220,7 @@ final class Pop3Backend implements ConnectionBackend
                 $message['FLAGS'],
                 $message['INTERNALDATE'],
                 (int) $message['RFC822.SIZE'],
-                $this->contents->header((int) $message['UID'])->getEnvelope(),
+                $this->contents->readHeader((int) $message['UID'])->getEnvelope(),
             ));
         }
 
@@ -242,7 +242,7 @@ final class Pop3Backend implements ConnectionBackend
         if ($missing !== []) {
             // Before eachSummary() parses the envelopes: c-client sorts by
             // header lines and gives no message a date in doing so.
-            $arrivals = array_map($this->contents->arrivalDate(...), $this->uids($missing));
+            $arrivals = array_map($this->contents->getSortDate(...), $this->uids($missing));
 
             if ($criterion->needsEnvelope()) {
                 $this->eachSummary($missing, UidMode::Msgno, function (int $msgno, MessageSummary $summary) use ($arrivals): void {
@@ -273,7 +273,7 @@ final class Pop3Backend implements ConnectionBackend
         if (Pop3SearchEvaluator::needsFastData($criteria)) {
             $this->fetchFast($uids);
         } else {
-            $this->contents->readAhead(array_values(array_filter(
+            $this->contents->readHeadersAhead(array_values(array_filter(
                 $uids,
                 fn (int $uid): bool => Pop3SearchEvaluator::reads($criteria, $this->flags[$uid] ?? []) === MessagePart::Header,
             )));
@@ -281,7 +281,7 @@ final class Pop3Backend implements ConnectionBackend
 
         $ids = [];
         foreach ($this->messages->uidTable()->byMsgno() as $msgno => $uid) {
-            if (Pop3SearchEvaluator::matches($criteria, fn (): RawMessage => $this->contents->header($uid), fn (bool $headers): array => $this->contents->readBodyTexts($uid, $headers), $this->flags[$uid] ?? [], $charset)) {
+            if (Pop3SearchEvaluator::matches($criteria, fn (): RawMessage => $this->contents->readHeader($uid), fn (bool $headers): array => $this->contents->readBodyTexts($uid, $headers), $this->flags[$uid] ?? [], $charset)) {
                 $ids[] = $uidMode === self::UID_MODE ? $uid : $msgno;
             }
         }
@@ -299,10 +299,10 @@ final class Pop3Backend implements ConnectionBackend
      */
     private function fetchFast(array $uids): void
     {
-        $this->contents->readAhead($uids);
+        $this->contents->readHeadersAhead($uids);
 
         foreach ($uids as $uid) {
-            $this->contents->header($uid)->getEnvelope();
+            $this->contents->readHeader($uid)->getEnvelope();
         }
     }
 
@@ -361,7 +361,7 @@ final class Pop3Backend implements ConnectionBackend
             }
         }
         if ($firstRead === MessagePart::Header) {
-            $this->contents->readAhead(array_values($uids));
+            $this->contents->readHeadersAhead(array_values($uids));
         }
 
         $result = [];
@@ -383,7 +383,7 @@ final class Pop3Backend implements ConnectionBackend
 
     /**
      * What fetchItem() reads of the message to answer an item. RFC822.SIZE
-     * reads the header because Pop3Messages::size() does, as pop3_fetchfast() does.
+     * reads the header because Pop3MessageContents::readSize() does, as pop3_fetchfast() does.
      */
     private static function partReadBy(string $item): MessagePart
     {
@@ -401,11 +401,11 @@ final class Pop3Backend implements ConnectionBackend
         return match (true) {
             // pop3_open() marks every message of the session recent.
             $item === 'FLAGS' => ['\\Recent', ...($this->flags[$uid] ?? [])],
-            $item === 'INTERNALDATE' => $this->contents->internalDate($uid),
-            $item === 'RFC822.SIZE' => (string) $this->contents->size($uid),
-            $item === 'RFC822.HEADER' => $this->contents->header($uid)->getHeaderBlock(),
+            $item === 'INTERNALDATE' => $this->contents->readInternalDate($uid),
+            $item === 'RFC822.SIZE' => (string) $this->contents->readSize($uid),
+            $item === 'RFC822.HEADER' => $this->contents->readHeader($uid)->getHeaderBlock(),
             $item === 'UID' => (string) $uid,
-            str_starts_with($item, 'BODY.PEEK[') => $this->contents->section(substr($item, strlen('BODY.PEEK['), -1), $uid),
+            str_starts_with($item, 'BODY.PEEK[') => $this->contents->readSection(substr($item, strlen('BODY.PEEK['), -1), $uid),
             str_starts_with($item, 'BODY[') => $this->fetchSectionAndSee($item, $uid),
             // Not a condition a caller can be in: every item the polyfill
             // asks for has an arm above. Answering '' for the rest would
@@ -433,7 +433,7 @@ final class Pop3Backend implements ConnectionBackend
     private function fetchSectionAndSee(string $item, int $uid): string
     {
         $section = substr($item, strlen('BODY['), -1);
-        $text = $this->contents->section($section, $uid);
+        $text = $this->contents->readSection($section, $uid);
 
         if ($section !== 'HEADER'
             && ($section === '' || $section === 'TEXT' || $text !== '')
