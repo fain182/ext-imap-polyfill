@@ -30,9 +30,11 @@ $corpus = array_map(hex2bin(...), file($corpusPath, FILE_IGNORE_NEW_LINES | FILE
  * A difference this project has decided not to answer: c-client
  * canonicalises to decomposed UTF-8 (php_imap.c passes U8T_DECOMPOSE),
  * where this package returns the text as the charset wrote it. Normalizing
- * the polyfill's side is how the fuzzer tells that difference from a real
+ * is how the fuzzer tells that difference from a real
  * one, rather than drowning in it. See the imap_utf8 row of the README.
  * Its tables also take compatibility characters apart ("№" to "No").
+ * Text outside the encoded words is not canonicalised, so the extension's
+ * side can hold composed characters too: both sides are decomposed.
  */
 function isTheDocumentedDecomposition(string $label, string $polyfill, string $real): bool
 {
@@ -40,15 +42,13 @@ function isTheDocumentedDecomposition(string $label, string $polyfill, string $r
         return false;
     }
 
-    // Both sides are hex-encoded answers; decompose every string in the
-    // polyfill's and see whether that is what the extension said.
-    $decomposed = preg_replace_callback(
+    $decomposed = static fn (string $answer): string => preg_replace_callback(
         '/hex:([0-9a-f]*)/',
         static fn (array $match): string => 'hex:'.bin2hex(decompose(hex2bin($match[1]))),
-        $polyfill,
+        $answer,
     );
 
-    return $decomposed === $real;
+    return $decomposed($polyfill) === $decomposed($real);
 }
 
 /**
@@ -75,6 +75,25 @@ function decompose(string $text): string
         },
         $text,
     );
+}
+
+/**
+ * imap_mime_header_decode() ends a text at its first NUL in the extension,
+ * and this package keeps the rest (see MimeText::segment()).
+ */
+function isTheDocumentedCutAtNul(string $label, string $polyfill, string $real): bool
+{
+    if ($label !== 'mime_header_decode') {
+        return false;
+    }
+
+    $cut = preg_replace_callback(
+        '/(?<='.keyed('text', 'hex:').')[0-9a-f]*/',
+        static fn (array $match): string => bin2hex(explode("\0", hex2bin($match[0]), 2)[0]),
+        $polyfill,
+    );
+
+    return $cut === $real;
 }
 
 /**
@@ -287,7 +306,8 @@ while (($left = fgets($polyfill)) !== false) {
     [, , $realAnswer] = explode("\t", rtrim($right, "\n"), 3);
     $index = (int) $index;
 
-    if ($left === $right || isTheDocumentedDecomposition($label, $left, $right) || isTheDocumentedEnvelopeCut($label, $left, $right)) {
+    if ($left === $right || isTheDocumentedDecomposition($label, $left, $right)
+        || isTheDocumentedCutAtNul($label, $left, $right) || isTheDocumentedEnvelopeCut($label, $left, $right)) {
         $known++;
 
         continue;

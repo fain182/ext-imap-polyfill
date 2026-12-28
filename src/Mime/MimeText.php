@@ -196,7 +196,7 @@ final class MimeText
                 // short could have been a word. The folded form counts from
                 // the last blank rather than from the "=", which is why it
                 // asks for one byte less.
-                .'(?:[ \t]*\r?\n[ \t]+(?==\?[\s\S]{7})|[ \t]*(?==\?[\s\S]{8}))?'
+                .'(?:[ \t]*(?:\r\n?|\n)[ \t]+(?==\?[\s\S]{7})|[ \t]*(?==\?[\s\S]{8}))?'
                 .($canonical ? '|[a-z]+' : '').'/',
             static function (array $matches) use (&$failed, $text, $canonical): string {
                 if ($failed) {
@@ -581,6 +581,8 @@ final class MimeText
     {
         $segment = new \stdClass();
         $segment->charset = $charset;
+        // php_imap.c fills the property from a C string, so there a NUL ends
+        // it. Not matched: that empties every word in UTF-16.
         $segment->text = $text;
 
         return $segment;

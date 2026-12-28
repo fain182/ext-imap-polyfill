@@ -671,6 +671,7 @@ final class PureFunctionsTest extends TestCase
             // Between two words the whitespace is folding and goes.
             'space between two words' => ['=?UTF-8?B?YQ==?= =?UTF-8?B?Yg==?=', 'ab'],
             'fold between two words' => ["=?UTF-8?B?YQ==?=\r\n =?UTF-8?B?Yg==?=", 'ab'],
+            'fold with a bare CR' => ["=?UTF-8?B?YQ==?=\r =?UTF-8?B?Yg==?=", 'ab'],
             // What decides it is a sniff for "=?" with MINENCWORD bytes
             // behind it, and nothing shorter counts — so the space in front
             // of a "=?" that ends the header stays where it is.

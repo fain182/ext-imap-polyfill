@@ -189,10 +189,7 @@ final class AddressList
             return $cursor->isCancelled() ? AddressParse::Cancelled : AddressParse::Read;
         }
 
-        // A mailbox that failed while something else was cancelling the
-        // parse is not itself a malformed entry: whatever cancelled it has
-        // already said so.
-        return $cursor->isCancelled() ? AddressParse::Cancelled : AddressParse::NotAnAddress;
+        return AddressParse::NotAnAddress;
     }
 
     /**

@@ -74,6 +74,21 @@ final class Rfc822Cursor
     }
 
     /**
+     * Steps over the "@" at the cursor, or over the "at" RFC 733 wrote for
+     * it, which c-client still reads. Answers whether there was one.
+     */
+    public function skipAtSign(): bool
+    {
+        if (preg_match('/\G(?:@|at(?=[ \t\r\n(]))/i', $this->source, $sign, 0, $this->position) !== 1) {
+            return false;
+        }
+
+        $this->position += strlen($sign[0]);
+
+        return true;
+    }
+
+    /**
      * c-client keeps one parse pointer and abandons the rest of the input by
      * setting it to NIL — which is what an address list does after a
      * complaint, and what a group does when its contents will not parse. It
@@ -98,7 +113,8 @@ final class Rfc822Cursor
 
     /**
      * Runs something that may turn out not to be here at all, and puts the
-     * cursor back where it started if it was not.
+     * cursor back where it started if it was not, live again if the attempt
+     * cancelled it.
      *
      * Every parser in rfc822.c takes its string by value and writes back
      * through the caller's pointer only when it has something to write, so
@@ -117,10 +133,12 @@ final class Rfc822Cursor
     public function tentatively(callable $parse): mixed
     {
         $entry = $this->position;
+        $cancelled = $this->cancelled;
         $parsed = $parse();
 
         if ($parsed === null) {
             $this->position = $entry;
+            $this->cancelled = $cancelled;
         }
 
         return $parsed;
