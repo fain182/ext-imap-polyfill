@@ -55,7 +55,7 @@ final class NetworkFailuresTest extends TestCase
     }
 
     /**
-     * What a call on a connection already lost leaves in imap_errors(). Over
+     * What the first read to find the connection lost leaves in imap_errors(). Over
      * POP3 the extension leaves nothing: pop3_fake() reports the loss through
      * mm_notify(), which php_imap.c keeps only for an [ALERT]. This package
      * logs it on purpose (README, "Notes on individual functions").

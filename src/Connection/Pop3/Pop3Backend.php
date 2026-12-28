@@ -205,16 +205,12 @@ final class Pop3Backend implements ConnectionBackend
     {
         $uid = $byUid ? $this->knownUid($messageNum) : $this->messages->uidTable()->uidOf($messageNum);
 
-        try {
-            return $this->contents->readStructure($uid)->toBodyPart();
-        } finally {
-            $this->contents->logLoss();
-        }
+        return $this->contents->readStructure($uid)->toBodyPart();
     }
 
     public function eachSummary(array $ids, UidMode $uidMode, \Closure $each): void
     {
-        foreach ($this->read(['UID', 'FLAGS', 'INTERNALDATE', 'RFC822.SIZE'], $ids, $uidMode) as $id => $message) {
+        foreach ($this->fetch(['UID', 'FLAGS', 'INTERNALDATE', 'RFC822.SIZE'], $ids, null, $uidMode) as $id => $message) {
             $each($id, new MessageSummary(
                 (int) $message['UID'],
                 $message['FLAGS'],
@@ -223,8 +219,6 @@ final class Pop3Backend implements ConnectionBackend
                 $this->contents->readHeader((int) $message['UID'])->getEnvelope(),
             ));
         }
-
-        $this->contents->logLoss();
     }
 
     public function flagsAndSizes(array $msgnos): array
@@ -286,8 +280,6 @@ final class Pop3Backend implements ConnectionBackend
             }
         }
 
-        $this->contents->logLoss();
-
         return $ids;
     }
 
@@ -317,20 +309,6 @@ final class Pop3Backend implements ConnectionBackend
     }
 
     public function fetch(array $items, array $ids, ?int $to, UidMode $uidMode): array
-    {
-        $result = $this->read($items, $ids, $uidMode);
-        $this->contents->logLoss();
-
-        return $result;
-    }
-
-    /**
-     * @param string[] $items
-     * @param int[] $ids
-     *
-     * @return array<int, mixed>
-     */
-    private function read(array $items, array $ids, UidMode $uidMode): array
     {
         $uids = [];
         foreach ($ids as $id) {
