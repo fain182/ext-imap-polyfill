@@ -79,5 +79,35 @@ return static function (Config $config): void {
         ->should(new NotDependsOnTheseNamespaces(['IMAP\Connection']))
         ->because('the stream state (selected folder, read-only bit, half-open, keywords) has IMAP\Connection as its one owner; a backend reading or editing it would be a second one, and every new protocol would have to learn it');
 
+    $rules[] = Rule::allClasses()
+        ->except('ImapPolyfill\Connection\Backends')
+        ->that(new ResideInOneOfTheseNamespaces('ImapPolyfill', 'IMAP'))
+        ->andThat(new NotResideInTheseNamespaces('ImapPolyfill\Connection\Pop3'))
+        ->should(new NotDependsOnTheseNamespaces([
+            'ImapPolyfill\Connection\Protocol',
+            'ImapPolyfill\Connection\Pop3',
+        ]))
+        ->because('Backends is the one place that picks a protocol; whoever else names a driver works over that protocol only');
+
+    $rules[] = Rule::allClasses()
+        ->that(new ResideInOneOfTheseNamespaces('ImapPolyfill\Connection\Pop3'))
+        ->should(new NotDependsOnTheseNamespaces(['ImapPolyfill\Connection\Protocol']))
+        ->because('the two drivers share the ConnectionBackend interface and nothing of each other');
+
+    $rules[] = Rule::allClasses()
+        ->that(new ResideInOneOfTheseNamespaces('ImapPolyfill\Support'))
+        ->should(new NotDependsOnTheseNamespaces(['ImapPolyfill', 'IMAP'], ['ImapPolyfill\Support']))
+        ->because('every other layer uses it, so anything it used in turn would close a cycle');
+
+    $rules[] = Rule::allClasses()
+        ->that(new ResideInOneOfTheseNamespaces('ImapPolyfill\Address'))
+        ->should(new NotDependsOnTheseNamespaces(['ImapPolyfill\Mime', 'ImapPolyfill\Message']))
+        ->because('Mime and Message both parse addresses with it, so it sits below them');
+
+    $rules[] = Rule::allClasses()
+        ->that(new ResideInOneOfTheseNamespaces('ImapPolyfill\Mime'))
+        ->should(new NotDependsOnTheseNamespaces(['ImapPolyfill\Message']))
+        ->because('Message decodes with it, so it sits below Message');
+
     $config->add($src, ...$rules);
 };
