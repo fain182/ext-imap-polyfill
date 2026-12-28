@@ -373,25 +373,30 @@ final class Protocol implements ConnectionBackend
     public function holdsUid(int $uid): bool
     {
         $messages = $this->connection->messages();
-        $failure = null;
 
-        if (!$messages->hasLearnedUid($uid)) {
-            try {
-                $this->learnUids();
-            } catch (\RuntimeException $e) {
-                $failure = $e;
+        if ($messages->hasLearnedUid($uid)) {
+            return true;
+        }
+
+        if ($messages->unknownUids() === []) {
+            return false;
+        }
+
+        try {
+            $this->fetchUids((string) $uid, UidMode::Uid);
+        } catch (\RuntimeException $e) {
+            if (!$messages->hasLearnedUid($uid)) {
+                throw $e;
             }
         }
 
-        $held = $messages->uidTable()->holds($uid);
-
-        return $held || $failure === null ? $held : throw $failure;
+        return $messages->hasLearnedUid($uid);
     }
 
     /** readFetch() learns the uids: those a failure cut off do not take the others with them. */
-    private function fetchUids(string $set): void
+    private function fetchUids(string $set, UidMode $uidMode = UidMode::Msgno): void
     {
-        $this->readFetch($set, ['UID'], UidMode::Msgno, static function (): void {
+        $this->readFetch($set, ['UID'], $uidMode, static function (): void {
         });
     }
 

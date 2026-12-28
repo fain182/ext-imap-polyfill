@@ -6,8 +6,9 @@
 // argv[3], and argv[2] says what follows: "close" hangs up, "stall" keeps the
 // rest back. Standard input carries the test's orders, each acknowledged with
 // a line once carried out, and its end is the end of this process: "hang up",
-// "send the rest", "refuse" every command from now on, or "deliver" one more
-// message, announced along with the next answer. A message with an "X-Locked:"
+// "send the rest", "refuse" every command from now on, "hang up on a message"
+// once a FETCH asks for more than uids, or "deliver" one more message, announced
+// along with the next answer. A message with an "X-Locked:"
 // header is refused to TOP, RETR and DELE, and left out of a FETCH, which then
 // ends in a refusal, unless it asks for uids alone. Each message has its number for uid.
 
@@ -26,6 +27,7 @@ $listening = true;
 $interrupted = false;
 $heldBack = '';
 $refusing = false;
+$hangingUpOnMessage = false;
 $announcement = '';
 
 $hangUp = static function () use ($client, &$listening): void {
@@ -73,7 +75,7 @@ $fetchItem = static function (string $item, int $number) use (&$messages): strin
     };
 };
 
-$answerFetch = static function (string $tag, string $set, string $wanted) use ($client, &$messages, $fetchItem, $sendMessage): void {
+$answerFetch = static function (string $tag, string $set, string $wanted) use ($client, &$messages, $fetchItem, $sendMessage, $hangUp, &$hangingUpOnMessage): void {
     $numbers = [];
     foreach (explode(',', str_replace('*', (string) count($messages), $set)) as $range) {
         $ends = array_map(intval(...), explode(':', $range));
@@ -82,6 +84,12 @@ $answerFetch = static function (string $tag, string $set, string $wanted) use ($
     $numbers = array_filter($numbers, static fn (int $number): bool => isset($messages[$number - 1]));
 
     preg_match_all('/[A-Z][A-Z0-9.]*(?:\[[^\]]*\])?/', str_replace('.PEEK[', '[', strtoupper($wanted)), $items);
+
+    if ($hangingUpOnMessage && $items[0] !== ['UID']) {
+        $hangUp();
+
+        return;
+    }
 
     $answer = '';
     $completion = 'OK done';
@@ -187,6 +195,9 @@ while (true) {
                 break;
             case 'refuse':
                 $refusing = true;
+                break;
+            case 'hang up on a message':
+                $hangingUpOnMessage = true;
                 break;
             case 'deliver':
                 $messages[] = "Subject: New\r\n\r\nJust in\r\n";

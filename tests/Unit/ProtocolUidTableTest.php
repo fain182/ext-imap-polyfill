@@ -68,4 +68,35 @@ class ProtocolUidTableTest extends TestCase
         $this->assertTrue($protocol->holdsUid(10));
         $this->stream->assertNotWritten('TAG4');
     }
+
+    public function test_a_uid_not_yet_read_is_asked_for_alone_and_once(): void
+    {
+        $protocol = $this->protocolServing([
+            '* 3 EXISTS',
+            'TAG1 OK [READ-WRITE] SELECT completed',
+            '* 2 FETCH (UID 11)',
+            'TAG2 OK FETCH completed',
+        ]);
+        $protocol->selectOrExamineFolder('INBOX', false);
+
+        $this->assertTrue($protocol->holdsUid(11));
+        $this->assertTrue($protocol->holdsUid(11));
+        $this->stream->assertWritten('TAG2 UID FETCH 11 (UID)');
+        $this->stream->assertNotWritten('TAG3');
+    }
+
+    public function test_an_unknown_uid_is_not_asked_for_once_every_uid_is_read(): void
+    {
+        $protocol = $this->protocolServing([
+            '* 1 EXISTS',
+            'TAG1 OK [READ-WRITE] SELECT completed',
+            '* 1 FETCH (UID 10)',
+            'TAG2 OK FETCH completed',
+        ]);
+        $protocol->selectOrExamineFolder('INBOX', false);
+        $protocol->uidTable();
+
+        $this->assertFalse($protocol->holdsUid(99));
+        $this->stream->assertNotWritten('TAG3');
+    }
 }

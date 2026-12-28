@@ -89,17 +89,18 @@ final class Mailbox
     }
 
     /**
-     * Selects the folder and answers its status, or false when
-     * $messageNum is past the end of it.
+     * Selects the folder and answers whether it holds the message.
      *
-     * c-client checks the number against the count it already holds and
+     * c-client checks a number against the count it already holds and
      * answers from that: past the end is simply absent, so no FETCH goes
      * out and nothing reaches the error stack — it warns instead, naming
-     * the function the caller entered through. A UID is not a position in
-     * the folder, so it is not checked this way. A selection that fails
-     * outright is another matter, and is reported as any failure is.
+     * the function the caller entered through. A uid is looked up, before
+     * the message is asked for: once the connection is lost on the message,
+     * nothing tells a uid that is there from one that is not. A selection
+     * that fails outright is another matter, and is reported as any failure
+     * is.
      */
-    private function selectionCovering(int $messageNum, UidMode $uidMode, string $function): FolderState|false
+    private function selectionHolds(int $messageNum, UidMode $uidMode, string $function): bool
     {
         $status = $this->selectedFolder();
 
@@ -107,11 +108,15 @@ final class Mailbox
             return false;
         }
 
-        if ($uidMode !== UidMode::Uid && $messageNum > $status->exists) {
+        $isAbsent = $uidMode === UidMode::Uid
+            ? $this->uidIsAbsent($messageNum, $status)
+            : $messageNum > $status->exists;
+
+        if ($isAbsent) {
             return $this->absent($function, $uidMode);
         }
 
-        return $status;
+        return true;
     }
 
     /**
@@ -154,22 +159,14 @@ final class Mailbox
     /**
      * Whether the folder has no message with this uid.
      *
-     * c-client settles that from the uid cache it already holds, before it
-     * builds any command, so a uid that is not there is answered as absent
-     * however malformed the rest of the call was. This is the same question
-     * asked the other way round.
-     *
      * With the connection lost before this uid was read, or its FETCH
      * refused, mail_msgno() answers 0 as for a uid that is not there. The
-     * reason is on the error stack then: $failure, where that is what made
-     * the caller ask.
+     * reason is on the error stack then.
      */
-    private function uidIsAbsent(int $uid, FolderState $selection, ?\Throwable $failure = null): bool
+    private function uidIsAbsent(int $uid, FolderState $selection): bool
     {
-        // An empty folder has no uids, and asking it for the ones it has is
-        // itself an error on some servers ("1:*" over nothing). Counted from
-        // the selection, which follows every untagged EXISTS, an APPEND's
-        // into this folder included, as c-client's nmsgs does.
+        // Counted from the selection, which follows every untagged EXISTS,
+        // an APPEND's into this folder included, as c-client's nmsgs does.
         if ($selection->exists < 1) {
             return true;
         }
@@ -177,7 +174,7 @@ final class Mailbox
         try {
             return !$this->connection->backend()->holdsUid($uid);
         } catch (\RuntimeException $e) {
-            ErrorStack::push(($failure ?? $e)->getMessage());
+            ErrorStack::push($e->getMessage());
 
             return true;
         }
@@ -188,23 +185,24 @@ final class Mailbox
      * imap_body(), imap_fetchbody(), imap_fetchmime(), imap_fetchheader()
      * and imap_savebody() ask the server for.
      *
-     * The message being absent is answered as absence rather than as
-     * failure, in the two shapes a server reports it: an empty response,
-     * and — because a UID was never checked against the count up front —
-     * a rejected FETCH whose uid the folder turns out not to have.
+     * A message the server has nothing to say about, one another session
+     * expunged, is answered as absence rather than as failure.
      */
     private function fetchItem(int $messageNum, string $item, UidMode $uidMode, string $function): string|false
     {
-        $selection = $this->selectionCovering($messageNum, $uidMode, $function);
-
-        if ($selection === false) {
+        if (!$this->selectionHolds($messageNum, $uidMode, $function)) {
             return false;
         }
 
         try {
             $data = $this->connection->backend()->fetch([$item], [$messageNum], null, $uidMode);
         } catch (\Throwable $e) {
-            return $this->answerFailedFetch($e, $messageNum, $uidMode, $selection, $function);
+            // A lost connection included: imap_msgdata() and imap_structure()
+            // hand the reason to mm_log(), and every mail_fetch_*() goes on
+            // to answer "".
+            ErrorStack::push($e->getMessage());
+
+            return '';
         }
 
         if (!array_key_exists($messageNum, $data)) {
@@ -214,23 +212,6 @@ final class Mailbox
         // Every item asked for here is an nstring, and NIL is a legal
         // answer to it: c-client caches no text, and hands back "".
         return (string) $data[$messageNum];
-    }
-
-    /**
-     * Any failure but the uid being absent, a lost connection included, is
-     * an empty string with the reason on the stack: imap_msgdata() and
-     * imap_structure() hand it to mm_log(), and every mail_fetch_*() goes on
-     * to answer "".
-     */
-    private function answerFailedFetch(\Throwable $failure, int $messageNum, UidMode $uidMode, FolderState $selection, string $function): string|false
-    {
-        if ($uidMode === UidMode::Uid && $this->uidIsAbsent($messageNum, $selection, $failure)) {
-            return $this->absent($function, $uidMode);
-        }
-
-        ErrorStack::push($failure->getMessage());
-
-        return '';
     }
 
     public function fetchHeader(int $messageNum, int $flags): string|false
@@ -265,7 +246,7 @@ final class Mailbox
             throw new \ValueError('imap_headerinfo(): Argument #4 ($subject_length) must be between 0 and 1024');
         }
 
-        if ($this->selectionCovering($messageNum, UidMode::Msgno, 'imap_headerinfo') === false) {
+        if (!$this->selectionHolds($messageNum, UidMode::Msgno, 'imap_headerinfo')) {
             return false;
         }
 
@@ -378,9 +359,7 @@ final class Mailbox
 
         $uidMode = UidMode::fromFlags($flags, FT_UID);
 
-        $selection = $this->selectionCovering($messageNum, $uidMode, 'imap_fetchstructure');
-
-        if ($selection === false) {
+        if (!$this->selectionHolds($messageNum, $uidMode, 'imap_fetchstructure')) {
             return false;
         }
 
@@ -389,9 +368,8 @@ final class Mailbox
         } catch (MessageNotFoundException) {
             return $this->absent('imap_fetchstructure', $uidMode);
         } catch (\Throwable $e) {
-            if ($this->answerFailedFetch($e, $messageNum, $uidMode, $selection, 'imap_fetchstructure') === '') {
-                Diagnostics::warn('imap_fetchstructure(): No body information available');
-            }
+            ErrorStack::push($e->getMessage());
+            Diagnostics::warn('imap_fetchstructure(): No body information available');
 
             return false;
         }
@@ -445,11 +423,9 @@ final class Mailbox
         // between the two must not run for a message that is not there: it
         // would report the server's refusal where the caller is owed the
         // warning naming the message. Settling it twice costs nothing — the
-        // selection is cached, and a message that is absent has answered and
-        // returned before the second one.
-        $selection = $this->selectionCovering($messageNum, $uidMode, $function);
-
-        if ($selection === false) {
+        // selection and the uid are cached, and a message that is absent has
+        // answered and returned before the second one.
+        if (!$this->selectionHolds($messageNum, $uidMode, $function)) {
             return false;
         }
 
@@ -478,7 +454,9 @@ final class Mailbox
             } catch (MessageNotFoundException) {
                 return $this->absent($function, $uidMode);
             } catch (\Throwable $e) {
-                return $this->answerFailedFetch($e, $messageNum, $uidMode, $selection, $function);
+                ErrorStack::push($e->getMessage());
+
+                return '';
             }
 
             $part = BodyStructure::resolveSection($structure, $attachedIn ?? $wireSection);
@@ -534,7 +512,7 @@ final class Mailbox
         // section, unlike imap_fetchbody(): there is no msgno/uid
         // equivalent of BODYSTRUCTURE for one section, so this is always
         // a msgno, never a uid (no FT_UID here, unlike imap_fetchbody()).
-        if ($this->selectionCovering($messageNum, UidMode::Msgno, 'imap_bodystruct') === false) {
+        if (!$this->selectionHolds($messageNum, UidMode::Msgno, 'imap_bodystruct')) {
             return false;
         }
 
@@ -578,14 +556,8 @@ final class Mailbox
         // settles it: from the counts and the uid table it already holds.
         // Opening first would truncate a file the caller asked to fill with
         // a message that was never there.
-        $selection = $this->selectionCovering($messageNum, $uidMode, 'imap_savebody');
-
-        if ($selection === false) {
+        if (!$this->selectionHolds($messageNum, $uidMode, 'imap_savebody')) {
             return false;
-        }
-
-        if ($uidMode === UidMode::Uid && $this->uidIsAbsent($messageNum, $selection)) {
-            return $this->absent('imap_savebody', $uidMode);
         }
 
         $isResource = is_resource($file);

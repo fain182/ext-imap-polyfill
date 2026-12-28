@@ -166,10 +166,10 @@ interface ConnectionBackend
     public function uidTable(): UidTable;
 
     /**
-     * c-client's mail_msgno() read as a yes or no: a uid the cache already
-     * holds is answered without asking the server for the others.
+     * c-client's mail_msgno() read as a yes or no: a uid the cache does not
+     * hold is asked for alone, not with the rest of the folder's.
      *
-     * @throws \RuntimeException when the server did not tell the others
+     * @throws \RuntimeException when the server did not tell
      */
     public function holdsUid(int $uid): bool;
 
