@@ -44,8 +44,8 @@ final class Pop3MessageContents
     /** @var array<int, int>|null uid => the size LIST gave it, read on first need */
     private ?array $listedSizes = null;
 
-    /** The connection found lost during this call, until logLoss() reports it. */
-    private ?ConnectionClosedException $loss = null;
+    /** A lost connection stays lost, and is reported by the first read that finds it so. */
+    private bool $isLossLogged = false;
 
     /**
      * @param bool $loser the spec's /loser: pop3.c then trusts neither LIST
@@ -260,18 +260,6 @@ final class Pop3MessageContents
     }
 
     /**
-     * Once per call, however many messages it left empty. The extension logs
-     * nothing here; Pop3Protocol::stream() says why this does.
-     */
-    public function logLoss(): void
-    {
-        if ($this->loss !== null) {
-            ErrorStack::push($this->loss->getMessage());
-            $this->loss = null;
-        }
-    }
-
-    /**
      * A message the server will not hand over, or lost the connection
      * before sending, is an empty one, here and in readHeader(). Of a refusal
      * nothing is logged: pop3_send() never calls mm_log(),
@@ -336,7 +324,10 @@ final class Pop3MessageContents
         } catch (CommandFailedException) {
             return null;
         } catch (ConnectionClosedException $e) {
-            $this->loss ??= $e;
+            if (!$this->isLossLogged) {
+                ErrorStack::push($e->getMessage());
+                $this->isLossLogged = true;
+            }
 
             return null;
         }

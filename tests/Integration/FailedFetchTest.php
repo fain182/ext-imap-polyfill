@@ -313,4 +313,22 @@ final class FailedFetchTest extends TestCase
         imap_search($connection, 'ALL');
         $this->assertFalse(imap_errors());
     }
+
+    public function test_a_pop3_loss_is_logged_once_for_the_connection(): void
+    {
+        if (extension_loaded('imap')) {
+            $this->markTestSkipped('The extension logs no POP3 loss (README, "Notes on individual functions").');
+        }
+
+        $connection = $this->openMailbox('pop3', [self::ONE, self::TWO]);
+        $this->server?->hangUp();
+        imap_fetch_overview($connection, '1:2');
+        imap_errors();
+
+        imap_fetch_overview($connection, '1:2');
+        imap_body($connection, 1);
+        imap_fetchstructure($connection, 2);
+
+        $this->assertFalse(imap_errors());
+    }
 }
