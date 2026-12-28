@@ -525,6 +525,93 @@ final class ImapRfc822ParseAdrlistTest extends TestCase
     }
 
     /**
+     * A dot with no word behind it is not part of the mailbox, and neither
+     * is the "@" behind it: the address ends at the last word read.
+     */
+    public function test_a_dot_with_no_word_behind_it_ends_the_address(): void
+    {
+        imap_errors();
+
+        $parsed = imap_rfc822_parse_adrlist('a .@b.com', 'default.host');
+
+        $this->assertSame(
+            [
+                ['mailbox' => 'a', 'host' => 'default.host'],
+                ['mailbox' => 'UNEXPECTED_DATA_AFTER_ADDRESS', 'host' => '.SYNTAX-ERROR.'],
+            ],
+            array_map(get_object_vars(...), $parsed),
+        );
+        $this->assertSame(
+            ['Invalid mailbox part after .', 'Unexpected characters at end of address: .@b.com'],
+            imap_errors(),
+        );
+    }
+
+    /**
+     * RFC 733 wrote "at" for "@", and mailing list archives still do.
+     *
+     * @return array<string, array{string, array<int, array<string, string>>, list<string>|false}>
+     */
+    public static function addressesWrittenWithAt(): array
+    {
+        return [
+            'as mailing list archives write it' => [
+                'joe at example.com (Joe Doe)',
+                [['mailbox' => 'joe', 'host' => 'example.com', 'personal' => 'Joe Doe']],
+                false,
+            ],
+            'inside brackets, in capitals' => ['<joe AT example.com>', [['mailbox' => 'joe', 'host' => 'example.com']], false],
+            'as part of a name' => [
+                'joe at example.com <x@y.z>',
+                [['mailbox' => 'x', 'host' => 'y.z', 'personal' => 'joe at example.com']],
+                false,
+            ],
+            'with no host behind it' => [
+                'joe at ',
+                [['mailbox' => 'joe', 'host' => '.SYNTAX-ERROR.']],
+                ['Missing or invalid host name after @'],
+            ],
+            'as the start of another word' => [
+                'joe attic',
+                [
+                    ['mailbox' => 'joe', 'host' => 'default.host'],
+                    ['mailbox' => 'UNEXPECTED_DATA_AFTER_ADDRESS', 'host' => '.SYNTAX-ERROR.'],
+                ],
+                ['Must use comma to separate addresses: attic'],
+            ],
+        ];
+    }
+
+    /**
+     * @param array<int, array<string, string>> $expected
+     * @param list<string>|false                $errors
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('addressesWrittenWithAt')]
+    public function test_at_is_read_as_an_at_sign(string $list, array $expected, array|false $errors): void
+    {
+        imap_errors();
+
+        $parsed = imap_rfc822_parse_adrlist($list, 'default.host');
+
+        $this->assertSame($expected, array_map(get_object_vars(...), $parsed));
+        $this->assertSame($errors, imap_errors());
+    }
+
+    /** A source route that will not parse does not end the list: what holds it is still reported as an address. */
+    public function test_an_empty_domain_literal_in_a_source_route_is_an_invalid_address(): void
+    {
+        imap_errors();
+
+        $parsed = imap_rfc822_parse_adrlist('<@[', 'default.host');
+
+        $this->assertSame(
+            [['mailbox' => 'INVALID_ADDRESS', 'host' => '.SYNTAX-ERROR.']],
+            array_map(get_object_vars(...), $parsed),
+        );
+        $this->assertSame(['Empty domain literal', 'Invalid mailbox list: <@['], imap_errors());
+    }
+
+    /**
      * rfc822_parse_domain() leaves the caller's pointer where it found it
      * when there is no domain to read, so the comment it looked through on
      * the way is still there for rfc822_parse_addrspec() to read as the

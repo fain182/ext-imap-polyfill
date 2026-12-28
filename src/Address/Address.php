@@ -191,10 +191,13 @@ final class Address
             $cursor->skipWhitespaceAndComments();
         }
 
+        // Looked for from the end of the mailbox again, so that an "@" behind
+        // a dot with no word starts no host.
+        $cursor->seek($mailboxEnd);
+        $cursor->skipWhitespaceAndComments();
         $host = null;
 
-        if ($cursor->peek() === '@') {
-            $cursor->skip();
+        if ($cursor->skipAtSign()) {
             $host = self::parseDomain($cursor) ?? self::ERROR_HOST;
         } else {
             $cursor->seek($mailboxEnd);
