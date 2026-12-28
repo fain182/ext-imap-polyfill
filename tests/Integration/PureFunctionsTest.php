@@ -93,9 +93,6 @@ final class PureFunctionsTest extends TestCase
             // Unlike imap_utf8()'s reader, this one has no opinion about
             // what follows the word.
             'followed by a bracket' => ['=?UTF-8?B?YQ==?=]', [['UTF-8', 'a'], ['default', ']']]],
-            // php_imap.c hands the text over as a C string.
-            'quoted-printable NUL ends the text' => ['=?UTF-8?Q?a=00b?= c', [['UTF-8', 'a'], ['default', ' c']]],
-            'base64 NUL ends the text' => ['=?UTF-8?B?YQBi?=', [['UTF-8', 'a']]],
         ];
     }
 

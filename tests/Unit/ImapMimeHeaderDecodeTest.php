@@ -34,4 +34,15 @@ class ImapMimeHeaderDecodeTest extends TestCase
         $this->assertSame('default', $result[1]->charset);
         $this->assertSame(' World', $result[1]->text);
     }
+
+    public function test_a_word_in_utf_16_keeps_its_nul_bytes(): void
+    {
+        if (extension_loaded('imap')) {
+            $this->markTestSkipped('ext-imap ends the text at the first NUL.');
+        }
+
+        $result = imap_mime_header_decode('=?UTF-16?B?AGEAYg==?=');
+
+        $this->assertSame("\0a\0b", $result[0]->text);
+    }
 }

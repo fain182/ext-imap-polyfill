@@ -581,8 +581,9 @@ final class MimeText
     {
         $segment = new \stdClass();
         $segment->charset = $charset;
-        // php_imap.c fills the property from a C string, so a NUL ends it.
-        $segment->text = explode("\0", $text, 2)[0];
+        // php_imap.c fills the property from a C string, so there a NUL ends
+        // it. Not matched: that empties every word in UTF-16.
+        $segment->text = $text;
 
         return $segment;
     }

@@ -68,6 +68,9 @@ table, and it would otherwise be most of the report. `compare.php`
 decomposes both sides before deciding, so a *different* difference
 in the same answer still shows up.
 
+So is the text `imap_mime_header_decode()` returns past a NUL: the extension
+drops it, which empties a word in UTF-16, and this package keeps it.
+
 Everything else is reported, including differences in the error stack and in
 warning text. Severity is not compared: this package raises `E_USER_WARNING`
 where the extension raises `E_WARNING`, and no userland function can do

@@ -78,6 +78,25 @@ function decompose(string $text): string
 }
 
 /**
+ * imap_mime_header_decode() ends a text at its first NUL in the extension,
+ * and this package keeps the rest (see MimeText::segment()).
+ */
+function isTheDocumentedCutAtNul(string $label, string $polyfill, string $real): bool
+{
+    if ($label !== 'mime_header_decode') {
+        return false;
+    }
+
+    $cut = preg_replace_callback(
+        '/(?<='.keyed('text', 'hex:').')[0-9a-f]*/',
+        static fn (array $match): string => bin2hex(explode("\0", hex2bin($match[0]), 2)[0]),
+        $polyfill,
+    );
+
+    return $cut === $real;
+}
+
+/**
  * The other difference left unanswered on purpose: imap_fetch_overview()
  * cuts the From and To lists to their first address in c-client's envelope
  * cache, so a later imap_headerinfo() on the same message reports one
@@ -287,7 +306,8 @@ while (($left = fgets($polyfill)) !== false) {
     [, , $realAnswer] = explode("\t", rtrim($right, "\n"), 3);
     $index = (int) $index;
 
-    if ($left === $right || isTheDocumentedDecomposition($label, $left, $right) || isTheDocumentedEnvelopeCut($label, $left, $right)) {
+    if ($left === $right || isTheDocumentedDecomposition($label, $left, $right)
+        || isTheDocumentedCutAtNul($label, $left, $right) || isTheDocumentedEnvelopeCut($label, $left, $right)) {
         $known++;
 
         continue;
