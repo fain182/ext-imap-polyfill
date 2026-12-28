@@ -271,6 +271,20 @@ final class NetworkFailuresTest extends TestCase
         imap_errors();
     }
 
+    public function test_a_pop3_connection_lost_under_several_messages_raises_no_warning(): void
+    {
+        $connection = $this->openMailbox('pop3', 'close', [...self::MESSAGES, "Subject: Three\r\n\r\nBody of three\r\n"]);
+        // Read before the loss, so that the polyfill knows it may pipeline
+        // the other two: the second write is the one that fails.
+        imap_fetchheader($connection, 1);
+        $this->server?->hangUp();
+
+        [, $warnings] = $this->capturingWarnings(static fn () => imap_sort($connection, SORTSUBJECT, false));
+
+        $this->assertSame([], $warnings);
+        imap_errors();
+    }
+
     /**
      * @return array<string, array{'imap'|'pop3', int}>
      */

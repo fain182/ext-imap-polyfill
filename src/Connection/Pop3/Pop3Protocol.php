@@ -364,7 +364,7 @@ final class Pop3Protocol
     {
         $stream = $this->stream();
         $line = '';
-        while (($chunk = fgets($stream)) !== false) {
+        while (($chunk = Diagnostics::discard(static fn () => fgets($stream))) !== false) {
             $line .= $chunk;
             if (str_ends_with($line, "\r\n")) {
                 return substr($line, 0, -2);
@@ -381,7 +381,8 @@ final class Pop3Protocol
     {
         CommandArgument::assertOneCommand($line);
 
-        fwrite($this->stream(), $line."\r\n");
+        $stream = $this->stream();
+        Diagnostics::discard(static fn () => fwrite($stream, $line."\r\n"));
     }
 
     private function readSingleLine(): string
@@ -407,7 +408,8 @@ final class Pop3Protocol
      */
     private function readStatusLine(): string
     {
-        $line = fgets($this->stream(), self::MAX_STATUS_LINE + 1);
+        $stream = $this->stream();
+        $line = Diagnostics::discard(static fn () => fgets($stream, self::MAX_STATUS_LINE + 1));
 
         if ($line === false) {
             $this->close();
