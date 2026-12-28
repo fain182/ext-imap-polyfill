@@ -225,6 +225,20 @@ final class NetworkFailuresTest extends TestCase
     }
 
     /**
+     * @param \Closure(\IMAP\Connection, int): mixed $fetch
+     * @param list<string> $warnings
+     */
+    #[DataProvider('failedFetches')]
+    public function test_a_connection_lost_on_a_message_whose_uid_was_found(\Closure $fetch, mixed $answer, array $warnings): void
+    {
+        $connection = $this->openMailbox('imap', 'close');
+        $this->server?->hangUpOnMessage();
+
+        $this->assertSame([$answer, $warnings], $this->capturingWarnings(static fn () => $fetch($connection, FT_UID)));
+        $this->assertSame(['[CLOSED] IMAP connection broken (server response)'], imap_errors());
+    }
+
+    /**
      * @return array<string, array{int}>
      */
     public static function numberings(): array

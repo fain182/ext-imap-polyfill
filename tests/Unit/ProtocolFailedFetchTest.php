@@ -113,7 +113,7 @@ class ProtocolFailedFetchTest extends TestCase
 
     public function test_a_uid_that_arrived_before_a_refusal_is_held(): void
     {
-        $protocol = $this->selected(['* 1 FETCH (UID 7)', '* 2 FETCH (UID 8)', 'TAG2 NO locked']);
+        $protocol = $this->selected(['* 2 FETCH (UID 8)', 'TAG2 NO locked']);
 
         $this->assertTrue($protocol->holdsUid(8));
     }

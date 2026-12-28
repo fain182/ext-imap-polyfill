@@ -57,6 +57,12 @@ final class FailingServer
         $this->order('hang up');
     }
 
+    /** The connection is closed on the first IMAP command that asks for more of a message than its uid. */
+    public function hangUpOnMessage(): void
+    {
+        $this->order('hang up on a message');
+    }
+
     /** Returns once what was kept back of the message is on the wire. */
     public function sendTheRest(): void
     {
