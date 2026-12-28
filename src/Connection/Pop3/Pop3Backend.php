@@ -271,7 +271,7 @@ final class Pop3Backend implements ConnectionBackend
         $uids = $this->messages->uidTable()->uids();
 
         if (Pop3SearchEvaluator::needsFastData($criteria)) {
-            $this->fetchFast($uids);
+            $this->contents->readEnvelopes($uids);
         } else {
             $this->contents->readHeadersAhead(array_values(array_filter(
                 $uids,
@@ -289,21 +289,6 @@ final class Pop3Backend implements ConnectionBackend
         $this->contents->logLoss();
 
         return $ids;
-    }
-
-    /**
-     * pop3_fetchfast(): a message's date is its envelope's, so every
-     * envelope not parsed yet is parsed, and its malformed addresses logged.
-     *
-     * @param list<int> $uids
-     */
-    private function fetchFast(array $uids): void
-    {
-        $this->contents->readHeadersAhead($uids);
-
-        foreach ($uids as $uid) {
-            $this->contents->readHeader($uid)->getEnvelope();
-        }
     }
 
     /**

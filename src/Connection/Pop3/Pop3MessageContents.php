@@ -108,6 +108,21 @@ final class Pop3MessageContents
     }
 
     /**
+     * pop3_fetchfast(): a message's date is its envelope's, so every
+     * envelope not parsed yet is parsed, and its malformed addresses logged.
+     *
+     * @param list<int> $uids
+     */
+    public function readEnvelopes(array $uids): void
+    {
+        $this->readHeadersAhead($uids);
+
+        foreach ($uids as $uid) {
+            $this->readHeader($uid)->getEnvelope();
+        }
+    }
+
+    /**
      * The size LIST gave the message, where pop3_open() would have read one;
      * the length of the RETR answer otherwise. That length also replaces
      * LIST's figure once the message has been read whole, as pop3_cache()
